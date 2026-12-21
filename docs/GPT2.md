@@ -4,6 +4,65 @@ Suppose an update contains eight short passages from related files. If four pass
 
 This optional adapter works with the existing [pretrained GPT-2 small checkpoint](https://huggingface.co/openai-community/gpt2/tree/607a30d783dfa663caf39e06633721c8d4cfcd7e). It uses all 124,439,808 trainable parameters. The byte model and the GPT-2 adapter have different training objectives. GPT-2 predicts the next token at every position, so the adapter keeps all position outputs.
 
+## Measure speed and peak memory
+
+Version 0.6.0 adds an optional way to update the model. With ordinary SGD the model stores the gradients for all its parameters before applying them. With `--update in-backward`, PyTorch updates each parameter and releases its gradient as soon as that gradient is complete. A tied input and output embedding gets one update after both contributions arrive. Even a batch of entirely different examples can use this mode.
+
+From the source directory, run both commands with the same checkpoint and input files. Each output directory must be new. The first command downloads public GPT-2 once. No training input is uploaded.
+
+```sh
+python -m pip install ".[gpt2]"
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --threads 4 --max-steps 4 --update standard -o ../tuned-standard
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --threads 4 --max-steps 4 --update in-backward -o ../tuned-fast
+```
+
+- `train_s` covers the training loop including planning and optimizer setup. `tokens_per_s` divides all supervised tokens by that time. Loading, tokenizing and saving are outside the timer.
+- `peak_rss_bytes` is the Linux process high-water mark through the end of training, including imports and model loading. `peak_cuda_bytes` is the peak PyTorch allocation on the selected CUDA device, starting with the loaded model. Unavailable readings are null. Run each command in a separate process to compare peaks.
+- Keep `--update standard` for the original update sequence. You can select either update independently of `--batching auto`. The latter can change the order of examples, while the update option alone keeps it fixed.
+- Use the in-backward option for plain single-device SGD with one backward pass per update. It assumes dense gradients and no gradient clipping, cross-step accumulation, recomputation or distributed reduction. If backward fails, some weights may already have changed in memory. Reload the last good checkpoint before retrying. The CLI saves weights only after successful training and a finite-weight check.
+
+The planner now checks a whole window for distinct token sums before comparing full inputs. Any equal sums trigger an exact comparison. A collision never merges different inputs. The loss uses a single indexing operation for repeated targets to reduce temporary work during backpropagation.
+
+## Speed results in 0.6.0
+
+The [recorded experiment](../benchmarks/gpt-speed-cpu.json) compares three implementations on the same input rows and next-token labels. Three seeds selected runs of four consecutive batches from the varied Python files and eight from 13 real C revisions. Every fit ran in a new process, with four CPU threads, float32, eight rows per batch, 16 supervised tokens per row, dropout disabled and SGD at 0.00005. All 124,439,808 parameters were trainable. Each method ran first, second and last once per workload.
+
+| Data | Method | Training s | Target tokens/s | Peak RSS MiB | Encoded rows | Time to target s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| C revisions | Plain PyTorch | 8.202 | 124.84 | 1,889 | 192 | 8.220 |
+| C revisions | DSC 0.5.0 | 6.604 | 155.07 | 1,872 | 85 | 4.969 |
+| C revisions | DSC 0.6.0 in-backward | 5.977 | 171.34 | 1,618 | 85 | 4.786 |
+| Different Python files | Plain PyTorch | 11.374 | 45.01 | 1,871 | 96 | 14.127 |
+| Different Python files | DSC 0.5.0 | 5.001 | 102.39 | 1,876 | 96 | 5.927 |
+| Different Python files | DSC 0.6.0 in-backward | 5.103 | 100.34 | 1,655 | 96 | 5.610 |
+
+The PyTorch reference used dense cross-entropy and plain SGD. It received the common batch order directly. Both DSC variants paid for planning the order and checked their output against it. The previous implementation came from the pinned 0.5.0 wheel. Both DSC variants used adaptive sharing and a lookahead of eight batches. The new variant also uses the revised loss and immediate SGD updates.
+
+- The table gives median time across three fits, total encoded rows and maximum Linux process RSS across fits, including validation and model loading. Training time covers setup of each optimizer or its hooks, planning and updates. It excludes process startup, reading the model, tokenization, initial evaluation, validation and saving. Throughput counts every target token, including those with shared inputs.
+- The fixed quality threshold was 0.08 nats per token below the initial loss of 4.316604, checked every two steps on 256 targets from a separate file, `src_c/ggufq.c`. Exact 16-token input matches with training were excluded. Time to target adds all validation checks up to the first hit. All methods hit on the same steps in each trial. They continued through the same fixed number of updates. This is an early validation milestone.
+- On C revisions, 0.6.0 beat 0.5.0 in three of three fits, with median training time down 9.5% and time to target down 3.7%. Both DSC versions shared the same inputs. Across checks, the maximum absolute difference from PyTorch in mean training or validation loss was below 0.000003. All 768 final top predictions agreed in each workload, counting the same 256 positions three times.
+- No row repeated in the varied trials. The fast version beat 0.5.0 in two of three fits but its median was 2.0% slower. All training and validation losses matched. The large timing gap to plain PyTorch on this workload is unexplained. The same dense model computation ran in every case. The gap cannot be attributed to removing repeated rows.
+
+### Warm model control on unique inputs
+
+The [follow-up experiment](../benchmarks/gpt-steady-cpu.json) ran in a single process to check the surprising varied-input timing. We sampled 24 distinct inputs per trial from a pool of 841 Python fragments. The six trials covered all six method orders. Each fit reloaded the same checkpoint, trained one warm-up step and timed the following two steps on 256 target tokens. There was no validation inside these timed blocks. The checker compares all three training losses in each fit.
+
+| Method | Median seconds | Tokens/s | In-backward wins against this method |
+| --- | ---: | ---: | ---: |
+| Plain PyTorch | 1.691 | 151.39 | 3/6 |
+| DSC 0.5.0 update and loss | 1.769 | 144.71 | 5/6 |
+| DSC 0.6.0 in-backward | 1.735 | 147.51 | — |
+
+With a warm model, 0.6.0 took 1.9% less time than 0.5.0 and 2.6% more than plain PyTorch. The large apparent advantage over PyTorch in fresh processes did not repeat. The median planner time in this control was below one millisecond for both versions. On unique data the strongest result is lower peak memory in the separate-process comparison. Neither short trial establishes a reliable speed gain on unique inputs.
+
+### Sparse input embedding experiment
+
+A [second warm run](../benchmarks/gpt-sparse-cpu.json) tested sparse gradients for the input embedding only. GPT-2 still used its tied dense output head and the full vocabulary. We kept the same six seeds and one-step warm-up. This time we rotated plain PyTorch, 0.6.0 in-backward and the sparse variant. Median times were 1.812, 1.525 and 1.508 seconds respectively. The sparse variant won just two of six comparisons with the regular in-backward variant. Its 1.1% median time reduction was smaller than the variation between runs. It remains a benchmark option only.
+
+The ranking of plain PyTorch and in-backward changed between warm runs. Treat small timing differences on unique data as inconclusive. Test on the intended hardware before choosing an update mode.
+
+[Reproduce the CPU measurements](../benchmarks/README.md#version-060-speed-memory-and-time-to-target). These measurements are separate from the older one-thread trials. Neither long-run quality nor a speed gain on CUDA has been established.
+
 ## Try both experiments on a GPU
 
 [Open the combined Colab notebook](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Both.ipynb), choose a GPU runtime and run all cells. It first runs the [eight 0.2.2 controls](../benchmarks/CONTROLS.md) at batch size 256. It then tests GPT-2 with batch size 8 and 32 input tokens per row. A final measurement compares time to a common validation target on real C revisions. Separate processes keep the two workloads from competing for GPU memory or changing one another's timings.
@@ -123,7 +182,7 @@ print(loss.item(), encoded)  # two distinct inputs, four original examples
 
 - Use a deterministic model with independent rows. Call `eval()` to switch off standard dropout. Autograd still computes gradients. Both benchmark methods have dropout disabled. Runs with stochastic training dropout have different semantics.
 - Pass unpadded fixed-length token IDs as a CPU `torch.long` tensor shaped `[batch, length + 1]`. Positions restart per row. The model must return logits at every position. There are no masked targets, additional prompts, cached states or per-row weights in this interface.
-- Inputs include every token except the final one. Equal input rows share the first `length - 1` targets. Their last targets can differ. The grouped loss multiplies the shared terms by their count and looks up each actual last target separately. It divides by the original number of predicted tokens.
+- Inputs include every token except the final one. Equal input rows share the first `length - 1` targets. Their last targets can differ. The grouped loss now looks up one log probability per original target, including each actual final label. It averages over the original number of predicted tokens. Gradients for repeated targets accumulate in at least float32.
 - `baseline` encodes each row. `grouped` always checks and groups equal inputs. `adaptive` groups only if at least one eighth of the rows can be skipped. The implementation compares full integer token sequences. It never carries activations across updates.
 - The adapter assumes a single device and unmodified causal attention. Do not apply the byte model's local edit cache to GPT-2, where earlier tokens in the input can affect every later prediction.
 

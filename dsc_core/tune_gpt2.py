@@ -4,6 +4,7 @@ from itertools import islice, zip_longest
 import json
 import math
 from pathlib import Path
+import sys
 from time import perf_counter
 
 import torch
@@ -11,6 +12,7 @@ import torch
 from .batching import encoded_rows, plan_batches
 from .causal import causal_loss
 from .gpt_checkpoint import checkpoint
+from .sgd import sgd_step
 
 
 def positive(value, name):
@@ -90,7 +92,8 @@ def preview(sequences, *, batch_size, length, epochs=1, max_steps=None,
 
 
 def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
-              method="adaptive", max_steps=None, batching="ordered", lookahead=8):
+              method="adaptive", max_steps=None, batching="ordered", lookahead=8,
+              update="standard"):
     """Apply SGD in place. Auto can change which examples train together."""
     if not math.isfinite(lr) or lr <= 0:
         raise ValueError("lr must be finite and positive")
@@ -102,25 +105,22 @@ def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
         raise ValueError("context exceeds the model position limit")
     sequences = list(sequences)
     model.eval()
-    optimizer = torch.optim.SGD(model.parameters(), lr=lr, foreach=False)
     steps = targets = rows = encoded = 0
     total = 0.0
-    for tokens in _schedule(sequences, batch_size, length, epochs, max_steps,
-                            method, batching, lookahead):
-        optimizer.zero_grad(set_to_none=True)
-        loss, count = causal_loss(model, tokens, method)
-        value = loss.detach().item()
-        if not math.isfinite(value):
-            raise ArithmeticError("non-finite training loss")
-        loss.backward()
-        optimizer.step()
-        steps += 1
-        encoded += count
-        rows += len(tokens)
-        weight = len(tokens) * (tokens.shape[1] - 1)
-        total += value * weight
-        targets += weight
-    optimizer.zero_grad(set_to_none=True)
+    with sgd_step(model, lr, update) as step:
+        for tokens in _schedule(sequences, batch_size, length, epochs, max_steps,
+                                method, batching, lookahead):
+            loss, count = causal_loss(model, tokens, method)
+            value = loss.detach().item()
+            if not math.isfinite(value):
+                raise ArithmeticError("non-finite training loss")
+            step(loss)
+            steps += 1
+            encoded += count
+            rows += len(tokens)
+            weight = len(tokens) * (tokens.shape[1] - 1)
+            total += value * weight
+            targets += weight
     return dict(steps=steps, targets=targets, rows=rows, encoded=encoded,
                 mean_nll=total / targets, rows_avoided=1 - encoded / rows)
 
@@ -132,6 +132,7 @@ def train_files(args):
     plan_only = getattr(args, "plan_only", False)
     lookahead = getattr(args, "lookahead", 8)
     batching = getattr(args, "batching", "ordered")
+    update = getattr(args, "update", "standard")
     if plan_only != (args.output is None):
         raise ValueError("choose either --plan-only or --output")
     if not plan_only and (args.output.exists() or args.output.is_symlink()):
@@ -174,11 +175,20 @@ def train_files(args):
         attn_implementation="sdpa").to(args.device)
     if args.device == "cuda":
         torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
     start = perf_counter()
-    result = fine_tune(model, sequences, lr=args.lr, batching=batching, **options)
+    result = fine_tune(model, sequences, lr=args.lr, batching=batching, update=update, **options)
     if args.device == "cuda":
         torch.cuda.synchronize()
-    result.update(train_s=perf_counter() - start, method=args.method, device=args.device,
+    elapsed = perf_counter() - start
+    rss = None
+    if sys.platform.startswith("linux"):
+        import resource
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    result.update(train_s=elapsed, tokens_per_s=result["targets"] / elapsed,
+                  peak_rss_bytes=rss,
+                  peak_cuda_bytes=torch.cuda.max_memory_allocated() if args.device == "cuda" else None,
+                  update=update, method=args.method, device=args.device,
                   batching=batching, lookahead=lookahead,
                   output=str(args.output), files=len(args.files))
     with torch.no_grad():
@@ -204,6 +214,8 @@ def main(argv=None):
                    help="auto can change the order of SGD examples when it saves encodings")
     p.add_argument("--lookahead", type=int, default=8,
                    help="maximum number of adjacent equal-shape batches to plan together")
+    p.add_argument("--update", choices=("standard", "in-backward"), default="standard",
+                   help="in-backward applies plain SGD and frees each completed gradient immediately")
     p.add_argument("--method", choices=("baseline", "adaptive", "grouped"), default="adaptive")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     p.add_argument("--batch-size", type=int, default=8)

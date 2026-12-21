@@ -1,5 +1,6 @@
 """Check that planning saves model inputs without dropping training labels."""
 import unittest
+from unittest.mock import patch
 
 try:
     import torch
@@ -42,6 +43,23 @@ class BatchPlanningTests(unittest.TestCase):
         self.assertEqual(encoded_rows(batch[:8], "adaptive"), 7)
         self.assertEqual(encoded_rows(batch, "adaptive"), 9)
         self.assertEqual(encoded_rows(batch, "grouped"), 8)
+
+    def test_distinct_sums_skip_key_construction(self):
+        batches = torch.arange(8 * 8 * 17).view(8, 8, 17)
+        with patch("dsc_core.batching._keys", side_effect=AssertionError):
+            after = list(plan_batches(batches, batching="auto"))
+        self.assertTrue(torch.equal(torch.stack(after), batches))
+
+    def test_noncontiguous_rows_and_wrapped_sums_keep_distinct_inputs(self):
+        # Both three-token inputs sum to zero in int64 arithmetic.
+        high = torch.iinfo(torch.long).max
+        data = torch.tensor([[[high, high, 2, t], [0, 0, 0, t + 1]] for t in (1, 3)])
+        strided = data.transpose(1, 2).contiguous().transpose(1, 2)
+        self.assertFalse(strided.is_contiguous())
+        self.assertEqual(encoded_rows(strided[0]), 2)
+        after = list(plan_batches(strided, batching="auto"))
+        self.assertTrue(torch.equal(torch.stack(after), data.transpose(0, 1)))
+        self.assertEqual([encoded_rows(b) for b in after], [1, 1])
 
     def test_ordered_baseline_and_ties_leave_order_unchanged(self):
         for options in ({}, {"batching": "auto", "method": "baseline"},

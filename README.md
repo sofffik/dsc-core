@@ -1,4 +1,4 @@
-# DSC Core 0.5.0
+# DSC Core 0.6.0
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
@@ -10,7 +10,9 @@ This standalone Python project includes a small neural network, a command-line i
 
 ## Fine-tune GPT-2 on your own files
 
-**New in 0.5.0.** [Preview your files on CPU](docs/GPT2.md#preview-batch-order-on-cpu) to see whether grouping nearby examples would reduce repeated work. The preview needs only the GPT-2 tokenizer. The training command downloads the remaining public checkpoint files (about 523 MiB) and saves your updated model and tokenizer to a new directory.
+**New in 0.6.0.** [Measure training speed and memory](docs/GPT2.md#measure-speed-and-peak-memory) on CPU or CUDA. The optional `--update in-backward` mode applies plain SGD one parameter at a time as gradients become available. It keeps the order of your examples. Ordinary SGD remains the default.
+
+[Preview your files on CPU](docs/GPT2.md#preview-batch-order-on-cpu) to see whether grouping nearby examples would reduce repeated work. The preview needs only the GPT-2 tokenizer. The training command downloads the remaining public checkpoint files (about 523 MiB) and saves your updated model and tokenizer to a new directory.
 
 ```sh
 python -m pip install ".[gpt2]"
@@ -20,17 +22,18 @@ python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../g
 
 Replace the examples with related versions of your own UTF-8 files. If `suggested_batching` is `auto`, try adding `--batching auto` to the training command. It can move examples between nearby updates, so check quality on separate data. The default preserves update order. Training runs locally.
 
-In a [short CPU training test](docs/GPT2.md#batch-order-results) on 13 revisions of a C file, automatic grouping cut median training time by **10.2%** compared with the original DSC batch order. On four different Python files it took **5.4% longer**. The preview estimates input counts only. The following experiments measured different outcomes.
+### What the tests found
 
-The [validation experiment](docs/GPT2.md#time-to-a-validation-target) measures whether faster updates reduce the time needed to reach a fixed validation loss.
+In a [matched four-thread CPU pilot](docs/GPT2.md#speed-results-in-060) with the 124-million-parameter GPT-2 model, both DSC versions used automatic batching. Version 0.6.0 used the optional in-backward updates. Training examples, their order and the starting model were identical in each comparison.
 
-In a four-seed CPU pilot on real revisions, both methods passed the preselected target at the first check. With validation included, median time fell from 6.69 to 6.45 seconds (3.5%). DSC won three pairs. This early check does not establish faster convergence.
+| Files | 0.5.0 training | 0.6.0 training | 0.6.0 throughput | Peak process memory, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| C revisions, eight steps | 6.604 s | **5.977 s** | 171 tokens/s | 1,872 → 1,618 MiB |
+| Different Python files, four steps | **5.001 s** | 5.103 s | 100 tokens/s | 1,876 → 1,655 MiB |
 
-## Pretrained GPT-2 experiment
+On the C revisions, median training time fell by 9.5% and peak memory by 13.6%. On unique inputs the process used 11.8% less peak memory and median training time rose by 2.0%. On unique inputs, [two warm runs](docs/GPT2.md#warm-model-control-on-unique-inputs) disagreed on which was faster, plain PyTorch or 0.6.0. The clearest benefit there was lower memory use. These short runs do not establish final quality or GPU performance. [See raw measurements](benchmarks/gpt-speed-cpu.json) and [how to repeat them](benchmarks/README.md#version-060-speed-memory-and-time-to-target).
 
-DSC now supports an optional [GPT-2 training adapter](docs/GPT2.md). It groups identical input sequences in one minibatch and preserves every next-token target. The model still learns at all positions. The local byte model's edit cache remains separate.
-
-In a separate fixed-step CPU experiment with **124,439,808 trainable parameters**, three SGD updates on four real C revisions took 7.924 seconds with standard training and 5.757 with grouping. Median time fell by 27.3% across four matched seeds. On unrelated windows from different Python files the same check added 0.8%. The benchmark uses dropout-free training with short chunks. [See all 24 fits](benchmarks/gpt2-cpu.json) and the [test protocol](docs/GPT2.md).
+Earlier experiments tested [batch order](docs/GPT2.md#batch-order-results), [time to a validation target](docs/GPT2.md#time-to-a-validation-target) and [input sharing within a batch](docs/GPT2.md#paired-cpu-experiment-in-030). They used different settings. Their percentage savings do not add together.
 
 [Run the 0.2.2 controls and GPT-2 in one Colab notebook](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Both.ipynb). The two GitHub workflows can run in parallel on separate CPU runners. In Colab, the experiments take turns on one GPU to keep timings independent.
 

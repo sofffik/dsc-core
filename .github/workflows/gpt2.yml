@@ -8,6 +8,8 @@ on:
       - '.github/workflows/gpt2.yml'
       - 'dsc_core/causal.py'
       - 'dsc_core/batching.py'
+      - 'dsc_core/sgd.py'
+      - 'benchmarks/check_gpt_speed.py'
       - 'benchmarks/check_order.py'
       - 'benchmarks/gpt-*-cpu.json'
       - 'dsc_core/gpt_checkpoint.py'
@@ -51,6 +53,9 @@ jobs:
           python -I -m unittest discover -s tests -p 'test_tune_gpt2.py' -v
           python benchmarks/check_target.py benchmarks/target-cpu.json
           python benchmarks/check_order.py benchmarks/gpt-order-cpu.json benchmarks/gpt-scan-cpu.json
+          python benchmarks/check_gpt_speed.py benchmarks/gpt-speed-cpu.json
+          python benchmarks/gpt_steady.py --check benchmarks/gpt-steady-cpu.json
+          python benchmarks/gpt_steady.py --check benchmarks/gpt-sparse-cpu.json
       - name: Preview example files using only the tokenizer
         run: |
           python -I -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir "$RUNNER_TEMP/gpt2" --plan-only --download
@@ -66,7 +71,7 @@ jobs:
           files=(release/before.py dsc_core/model.py release/after.py dsc_core/model.py)
           options=(--model-dir "$RUNNER_TEMP/gpt2" --batch-size 2 --max-steps 2)
           python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --plan-only > preview.json
-          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto -o "$RUNNER_TEMP/tuned" > actual.json
+          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto --update in-backward -o "$RUNNER_TEMP/tuned" > actual.json
           test -s "$RUNNER_TEMP/tuned/model.safetensors"
           python - <<'PY'
           import json
@@ -74,4 +79,7 @@ jobs:
           fit = json.load(open("actual.json"))
           assert plan["ordered_encoded"] == 4 and plan["auto_encoded"] == fit["encoded"] == 2
           assert plan["targets"] == fit["targets"] == 64
+          assert fit["update"] == "in-backward" and fit["tokens_per_s"] > 0
+          assert fit["peak_rss_bytes"] > 0 and fit["peak_cuda_bytes"] is None
+          print(f"{fit['tokens_per_s']:.1f} target tokens/s, peak RSS {fit['peak_rss_bytes'] / 2**20:.1f} MiB")
           PY

@@ -14,6 +14,32 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.6.0 speed, memory and time to target
+
+The [speed comparison](gpt-speed-cpu.json) measures GPT-2 in separate processes. A [second experiment](gpt-steady-cpu.json) uses only unique inputs in one Python process, with a training warm-up. Recompute the recorded summaries using only Python.
+
+```sh
+python benchmarks/check_gpt_speed.py benchmarks/gpt-speed-cpu.json
+python benchmarks/gpt_steady.py --check benchmarks/gpt-steady-cpu.json
+python benchmarks/gpt_steady.py --check benchmarks/gpt-sparse-cpu.json
+```
+
+To rerun the comparison, use the source checkout with the previous wheel under `release/` and the public MLCodec history described above. Both experiments verify the SHA-256 digest of the released 0.5.0 wheel before running its code. Run one experiment at a time.
+
+```sh
+python -m pip install ".[gpt2]"
+python benchmarks/gpt_speed.py --model-dir ../gpt2-local --download --repo ../mlcodec-history --threads 4 > speed.json
+python benchmarks/check_gpt_speed.py speed.json
+python benchmarks/gpt_steady.py --model-dir ../gpt2-local --threads 4 > steady.json
+python benchmarks/gpt_steady.py --check steady.json
+python benchmarks/gpt_steady.py --control sparse --model-dir ../gpt2-local --threads 4 > sparse.json
+python benchmarks/gpt_steady.py --check sparse.json
+```
+
+The [sparse embedding experiment](gpt-sparse-cpu.json) repeats the warm model control with a sparse gradient on the input embedding in place of the 0.5.0 reference. The output layer still computes full vocabulary scores.
+
+Use `--device cuda` on the first training command to repeat that comparison on a GPU. The second experiment uses the CPU. [Read the protocol and limits](../docs/GPT2.md#speed-results-in-060) before interpreting timings.
+
 ## Version 0.5.0 batch order on CPU
 
 [Full-epoch counts](gpt-scan-cpu.json) and [paired training measurements](gpt-order-cpu.json) answer different questions. See the [method and limitations](../docs/GPT2.md#batch-order-results). The first command below needs only Python. To repeat the experiments, install the GPT-2 extra and use the pinned history above. The scan only needs the tokenizer and can run first.

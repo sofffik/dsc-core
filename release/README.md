@@ -1,4 +1,4 @@
-# DSC Core 0.5.0 • Quick start
+# DSC Core 0.6.0 • Quick start
 
 This folder contains a ready-to-install wheel, two trained demonstration checkpoints and two versions of a Python example. The two files differ by a single word in a string. The comparison reads the files as text.
 
@@ -6,7 +6,7 @@ Use a Python 3.10+ virtual environment. Run these commands from the **project ro
 
 ```sh
 sha256sum -c release/SHA256SUMS
-python -m pip install release/dsc_core-0.5.0-py3-none-any.whl
+python -m pip install release/dsc_core-0.6.0-py3-none-any.whl
 dsc-core compare release/before.py release/after.py --model release/example.npz
 dsc-core demo
 ```
@@ -17,7 +17,7 @@ Expect 886 reused scores and 24 recomputed scores for the example edit. With PyT
 python -m dsc_core.torch_backend --device cpu compare release/before.py release/after.py --model release/transformer.npz --fast
 ```
 
-Both existing 0.2.0 checkpoints work with 0.5.0. They trained on the same four source files with LF endings. The NumPy checkpoint uses 1,200 steps with batch size 256. The Transformer uses 120 steps with batch size 64. Both use seed 42. To train fresh models, pick new paths.
+Both existing 0.2.0 checkpoints work with 0.6.0. They trained on the same four source files with LF endings. The NumPy checkpoint uses 1,200 steps with batch size 256. The Transformer uses 120 steps with batch size 64. Both use seed 42. To train fresh models, pick new paths.
 
 ```sh
 dsc-core train dsc_core/model.py dsc_core/scoring.py dsc_core/review.py dsc_core/training.py --steps 1200 --seed 42 --method fast -o new-example.npz
@@ -31,7 +31,9 @@ The Transformer command above reproduces the original method. Use `--method adap
 
 ## Optional GPT-2 experiment
 
-The 0.5.0 wheel includes `dsc_core.causal.causal_loss` and the `python -m dsc_core.tune_gpt2` command for [saving and reloading fine-tuned weights](../docs/GPT2.md#fine-tune-on-local-files-and-save-the-weights). From the project root, install the GPT-2 extra with `python -m pip install "release/dsc_core-0.5.0-py3-none-any.whl[gpt2]"`. The [training example](../docs/GPT2.md) downloads pinned public weights separately. The two small demonstration checkpoints above are unchanged.
+The 0.6.0 wheel includes `dsc_core.causal.causal_loss` and the `python -m dsc_core.tune_gpt2` command for [saving and reloading fine-tuned weights](../docs/GPT2.md#fine-tune-on-local-files-and-save-the-weights). From the project root, install the GPT-2 extra with `python -m pip install "release/dsc_core-0.6.0-py3-none-any.whl[gpt2]"`. The [training example](../docs/GPT2.md) downloads pinned public weights separately. The two small demonstration checkpoints above are unchanged.
+
+Version 0.6.0 adds [SGD during backward](../docs/GPT2.md#measure-speed-and-peak-memory). The training command reports throughput and peak memory. Compare the default with `--update in-backward` on the same files and starting weights.
 
 Use the [CPU preview](../docs/GPT2.md#preview-batch-order-on-cpu) to check for repeated inputs before downloading weights. Switch on `--batching auto` to try a different batch order. The default keeps the original order.
 

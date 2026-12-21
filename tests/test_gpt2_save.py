@@ -4,6 +4,7 @@ from io import StringIO
 import json
 import math
 import os
+import sys
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -79,9 +80,15 @@ class GPT2SaveTests(unittest.TestCase):
         folder = self.root / "reordered"
         output = StringIO()
         with redirect_stdout(output):
-            main([*args, str(self.start), "--batching", "auto", "-o", str(folder)])
+            main([*args, str(self.start), "--batching", "auto",
+                  "--update", "in-backward", "-o", str(folder)])
         actual = json.loads(output.getvalue())
         self.assertEqual(actual["batching"], "auto")
+        self.assertEqual(actual["update"], "in-backward")
+        self.assertAlmostEqual(actual["tokens_per_s"], actual["targets"] / actual["train_s"])
+        self.assertIsNone(actual["peak_cuda_bytes"])
+        if sys.platform.startswith("linux"):
+            self.assertGreater(actual["peak_rss_bytes"], 0)
         self.assertEqual(actual["lookahead"], 4)
         self.assertEqual(stats["auto_encoded"], actual["encoded"])
         for key in ("steps", "targets", "rows"):
@@ -133,6 +140,7 @@ class GPT2SaveTests(unittest.TestCase):
             self.assertEqual(result["method"], method)
             self.assertEqual(result["output"], str(self.root / folder))
             self.assertEqual(result["device"], "cpu")
+            self.assertEqual(result["update"], "standard")
             self.assertEqual(result["files"], len(self.files))
             self.assertEqual(result["targets"], sum(len(ids) - 1 for ids in self.ids))
             self.assertEqual(result["rows"], sum(math.ceil((len(ids) - 1) / args.length)

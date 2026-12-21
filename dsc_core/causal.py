@@ -46,7 +46,7 @@ def causal_loss(model, tokens, method="adaptive"):
     batch, length = x.shape
     inverse = None
     if method == "grouped" or (method == "adaptive" and _could_group(x)):
-        rows, idx, counts = torch.unique(x, dim=0, return_inverse=True, return_counts=True)
+        rows, idx = torch.unique(x, dim=0, return_inverse=True)
         if method == "grouped" or len(rows) * 8 <= batch * 7:
             x, inverse = rows, idx
 
@@ -60,12 +60,13 @@ def causal_loss(model, tokens, method="adaptive"):
         y = tokens[:, 1:].reshape(-1).to(device)
         return F.cross_entropy(logits.flatten(0, 1), y), batch
 
-    # Within a group, the first T-1 targets are part of the input itself.
-    # Only the last target can vary. Gather one scalar per original row
-    # directly from the final distributions, even for conflicting labels.
-    logp = F.log_softmax(logits, dim=-1)
-    shared = logp[:, :-1].gather(2, x[:, 1:, None]).squeeze(-1)
-    final = logp[inverse.to(device), -1, tokens[:, -1].to(device)]
-    dtype = torch.float64 if logp.dtype == torch.float64 else torch.float32
-    total = (shared.sum(1, dtype=dtype) * counts.to(device)).sum() + final.sum(dtype=dtype)
-    return -total / (batch * length), len(x)
+    # Select one scalar per original target. A single indexing operation
+    # accumulates gradients into the shared distributions without expanding
+    # the vocabulary dimension or building separate prefix and final gradients.
+    # The indexed backward sums repeated targets. At low precision that
+    # accumulation can stall, e.g. after 256 equal contributions in bfloat16.
+    dtype = torch.float64 if logits.dtype == torch.float64 else torch.float32
+    logp = F.log_softmax(logits, dim=-1, dtype=dtype)
+    positions = torch.arange(length, device=device)
+    selected = logp[inverse.to(device)[:, None], positions, tokens[:, 1:].to(device)]
+    return -selected.mean(), len(x)

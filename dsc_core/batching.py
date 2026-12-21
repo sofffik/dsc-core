@@ -13,8 +13,12 @@ def _cost(size, unique, method):
 
 
 def _keys(batch):
-    # Use all input bytes for equality. The final target may differ.
-    return [row.tobytes() for row in batch[:, :-1].numpy()]
+    # Each key includes every input byte, including trailing zeros. Exclude
+    # the final target, which may differ even for identical inputs.
+    inputs = batch.numpy()[:, :-1]
+    if not inputs.shape[1] or inputs.strides[1] != inputs.itemsize:
+        return [row.tobytes() for row in inputs]
+    return inputs.view(f"V{inputs.shape[1] * inputs.itemsize}").reshape(-1).tolist()
 
 
 def encoded_rows(batch, method="adaptive"):
@@ -42,12 +46,20 @@ def _pack(groups, width):
 def _plan(block, method):
     if len(block) == 1 or len(block[0]) == 1:
         return block
+    rows = torch.cat(block)
+    # Distinct sums rule out repeated inputs across the entire window. Sum
+    # collisions (including overflow) only trigger the exact comparison below.
+    sums = rows.numpy()[:, :-1].sum(axis=1)
+    if len(set(sums.tolist())) == len(rows):
+        return block
+
     width = len(block[0])
     groups = {}
     original = 0
     ids = []
-    for batch in block:
-        keys = _keys(batch)
+    all_keys = _keys(rows)
+    for start in range(0, len(rows), width):
+        keys = all_keys[start:start + width]
         original += _cost(width, len(set(keys)), method)
         for key in keys:
             members = groups.setdefault(key, [])
@@ -61,19 +73,23 @@ def _plan(block, method):
     best = original
     order = None
     # Try stable first occurrence, then larger groups with gap filling.
-    candidates = ([i for g in groups.values() for i in g],
-                  _pack(sorted(groups.values(), key=len, reverse=True), width))
-    for candidate in candidates:
+    def candidates():
+        yield [i for g in groups.values() for i in g]
+        yield _pack(sorted(groups.values(), key=len, reverse=True), width)
+
+    for candidate in candidates():
         cost = 0
         for start in range(0, len(ids), width):
             unique = len({ids[i] for i in candidate[start:start + width]})
             cost += _cost(width, unique, method)
         if cost < best:
             order, best = candidate, cost
+            if best == len(groups):
+                break
     if order is None:
         return block
     # Move whole rows, including their own last target. No examples are deleted.
-    return torch.cat(block).index_select(0, torch.tensor(order, device="cpu")).split(width)
+    return rows.index_select(0, torch.tensor(order, device="cpu")).split(width)
 
 
 def plan_batches(batches, *, batching="ordered", lookahead=8, method="adaptive"):

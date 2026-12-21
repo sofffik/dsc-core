@@ -60,6 +60,32 @@ class CausalTests(unittest.TestCase):
         self.compare(torch.tensor([[260, 2], [260, 0], [260, 520]]), "adaptive", 1)
         self.compare(torch.tensor([[520, 256]]), "grouped", 1)
 
+    def test_grouped_gradient_with_unbalanced_repeats_and_distinct_rows(self):
+        # Shared inputs can have both repeated and conflicting final labels.
+        for length, copies in ((1, 64), (16, 32), (16, 1)):
+            with self.subTest(length=length, copies=copies):
+                inputs = torch.randint(521, (8, length + 1))
+                inputs[:, 0] = torch.arange(8)
+                data = torch.cat([inputs[:1].expand(copies, -1), inputs[1:]])
+                data[:, -1] = torch.arange(len(data)) % 3
+                tokens = data[torch.randperm(len(data))]
+                self.compare(tokens, "grouped", 8)
+                self.compare(tokens, "adaptive", 8)
+
+    def test_many_repeated_targets_accumulate_in_float32(self):
+        for dtype, copies in ((torch.bfloat16, 512), (torch.float16, 4096)):
+            with self.subTest(dtype=dtype):
+                model = torch.nn.Module().eval()
+                model.logits = torch.nn.Parameter(torch.zeros(1, 2, 4, dtype=dtype))
+                model.forward = lambda **kwargs: SimpleNamespace(logits=model.logits)
+                loss, count = causal_loss(model, torch.zeros(copies, 3, dtype=torch.long))
+                self.assertEqual(count, 1)
+                self.assertEqual(loss.dtype, torch.float32)
+                loss.backward()
+                expected = torch.tensor([[[-0.375, 0.125, 0.125, 0.125]]], dtype=dtype)
+                torch.testing.assert_close(model.logits.grad, expected.expand(1, 2, 4),
+                                           rtol=0, atol=0)
+
     def test_distinct_full_width_ids_and_noncontiguous_tokens(self):
         # Every row is identical if its token IDs are truncated to bytes.
         tokens = torch.tensor([[0, 256, 0, 0], [1, 1, 257, 1],
