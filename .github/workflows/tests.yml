@@ -1,0 +1,49 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    name: Python, PyTorch CPU and editor integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Verify release files
+        run: sha256sum -c release/SHA256SUMS
+      - name: Install from source with CPU PyTorch
+        run: |
+          python -m pip install .
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2'
+          python -I -c 'import torch; print(torch.__version__)'
+      - name: Test the installed package
+        run: python -I -m unittest discover -s tests -v
+      - name: Test VS Code adapter with a real Python process
+        run: |
+          export DSC_TEST_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          node --test examples/vscode/extension.test.js
+      - name: Compare both trained models against full scoring
+        run: |
+          dsc-core compare release/before.py release/after.py --model release/example.npz
+          python -I -m dsc_core.torch_backend --device cpu compare release/before.py release/after.py --model release/transformer.npz
+      - name: Check cold and warm Git cache behavior
+        run: python benchmarks/cache.py --repeats 1
