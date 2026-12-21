@@ -1,5 +1,6 @@
 """Download and verify the fixed public GPT-2 checkpoint when explicitly requested."""
 import hashlib
+from pathlib import Path
 import shutil
 import tempfile
 from urllib.request import urlopen
