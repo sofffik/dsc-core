@@ -71,9 +71,31 @@ class CausalTests(unittest.TestCase):
     def test_grouping_cutoff_and_default(self):
         tokens = torch.arange(27).reshape(9, 3)
         tokens[0, :-1] = tokens[1, :-1]
-        self.assertEqual(causal_loss(self.model, tokens[:8])[1], 7)
-        self.compare(tokens, "adaptive", 9)
-        self.compare(tokens, "grouped", 8)
+        with patch("dsc_core.causal.torch.unique", wraps=torch.unique) as search:
+            self.assertEqual(causal_loss(self.model, tokens[:8])[1], 7)
+            self.assertEqual(search.call_count, 1)
+            self.compare(tokens, "adaptive", 9)
+            self.assertEqual(search.call_count, 1)
+            self.compare(tokens, "grouped", 8)
+            self.assertEqual(search.call_count, 2)
+
+    def test_diverse_and_singleton_skip_unique(self):
+        # Same endpoints and identical low bytes. The full-width interior
+        # token alone distinguishes these noncontiguous input rows.
+        tokens = torch.tensor([[3, 3, 3], [0, 256, 512], [7, 7, 7], [6, 4, 5]]).T
+        with patch("dsc_core.causal.torch.unique", side_effect=AssertionError):
+            self.compare(tokens, "adaptive", 3)
+            self.compare(tokens[:1], "adaptive", 1)
+            self.compare(tokens[:, 1:3], "adaptive", 3)
+
+    def test_colliding_sums_require_full_comparison(self):
+        tokens = torch.tensor([[0, 256, 1], [256, 0, 2], [1, 255, 3], [255, 1, 4]])
+        with patch("dsc_core.causal.torch.unique", wraps=torch.unique) as search:
+            self.compare(tokens, "adaptive", 4)
+            torch.testing.assert_close(self.model.last_input, tokens[:, :-1])
+            tokens[3, :-1] = tokens[0, :-1]
+            self.compare(tokens, "adaptive", 3)
+            self.assertEqual(search.call_count, 2)
 
     def test_training_mode_and_invalid_inputs(self):
         x = torch.tensor([[1, 2]])

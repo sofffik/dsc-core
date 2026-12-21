@@ -1,4 +1,4 @@
-# DSC Core 0.3.0
+# DSC Core 0.4.0
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
@@ -8,11 +8,24 @@ This standalone Python project includes a small neural network, a command-line i
 
 [Applications](docs/APPLICATIONS.md) · [Training guide](docs/TRAINING.md) · [PyTorch and CUDA](docs/PYTORCH.md) · [Measurements and reproduction](benchmarks/README.md) · [VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md)
 
+## Fine-tune GPT-2 on your own files
+
+Version 0.4.0 adds a [local training command](docs/GPT2.md#fine-tune-on-local-files-and-save-the-weights). It saves weights and the tokenizer in a new directory so you can reload them in Transformers. The first run below downloads a public checkpoint of about 523 MiB. The two example files are included.
+
+```sh
+python -m pip install ".[gpt2]"
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --max-steps 2 -o ../tuned-gpt2
+```
+
+Use related versions of your own UTF-8 files to try input sharing. Each input fragment must match exactly within a batch. Training runs locally. The [validation experiment](docs/GPT2.md#time-to-a-validation-target) measures whether faster updates reduce the time needed to reach a fixed validation loss.
+
+In a four-seed CPU pilot on real revisions, both methods passed the preselected target at the first check. With validation included, median time fell from 6.69 to 6.45 seconds (3.5%). DSC won three pairs. This early check does not establish faster convergence.
+
 ## Pretrained GPT-2 experiment
 
 DSC now supports an optional [GPT-2 training adapter](docs/GPT2.md). It groups identical input sequences in one minibatch and preserves every next-token target. The model still learns at all positions. The local byte model's edit cache remains separate.
 
-In a short CPU experiment with **124,439,808 trainable parameters**, three SGD updates on four real C revisions took 7.924 seconds with standard training and 5.757 with grouping. Median time fell by 27.3% across four matched seeds. On unrelated windows from different Python files the same check added 0.8%. The benchmark uses dropout-free training with short chunks. [See all 24 fits](benchmarks/gpt2-cpu.json) and the [test protocol](docs/GPT2.md).
+In a separate fixed-step CPU experiment with **124,439,808 trainable parameters**, three SGD updates on four real C revisions took 7.924 seconds with standard training and 5.757 with grouping. Median time fell by 27.3% across four matched seeds. On unrelated windows from different Python files the same check added 0.8%. The benchmark uses dropout-free training with short chunks. [See all 24 fits](benchmarks/gpt2-cpu.json) and the [test protocol](docs/GPT2.md).
 
 [Run the 0.2.2 controls and GPT-2 in one Colab notebook](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Both.ipynb). The two GitHub workflows can run in parallel on separate CPU runners. In Colab, the experiments take turns on one GPU to keep timings independent.
 

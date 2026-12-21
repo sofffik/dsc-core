@@ -3,6 +3,16 @@ import torch
 from torch.nn import functional as F
 
 
+def _could_group(x):
+    """Bound the number of distinct rows using CPU int64 row sums."""
+    if len(x) == 1:
+        return False
+    # Equal rows always have equal sums. Collisions (including overflow)
+    # can only trigger an extra full comparison, never merge different rows.
+    sums = x.numpy().sum(axis=1)
+    return len(set(sums.tolist())) * 8 <= len(x) * 7
+
+
 def causal_loss(model, tokens, method="adaptive"):
     """Return (mean loss over every predicted token, number of encoded rows).
 
@@ -35,7 +45,7 @@ def causal_loss(model, tokens, method="adaptive"):
     x = tokens[:, :-1].contiguous()
     batch, length = x.shape
     inverse = None
-    if method != "baseline":
+    if method == "grouped" or (method == "adaptive" and _could_group(x)):
         rows, idx, counts = torch.unique(x, dim=0, return_inverse=True, return_counts=True)
         if method == "grouped" or len(rows) * 8 <= batch * 7:
             x, inverse = rows, idx

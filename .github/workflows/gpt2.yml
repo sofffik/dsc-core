@@ -7,6 +7,10 @@ on:
     paths:
       - '.github/workflows/gpt2.yml'
       - 'dsc_core/causal.py'
+      - 'dsc_core/gpt_checkpoint.py'
+      - 'dsc_core/tune_gpt2.py'
+      - 'tests/test_tune_gpt2.py'
+      - 'benchmarks/check_target.py'
       - 'benchmarks/gpt*.py'
       - 'benchmarks/check_gpt2.py'
       - 'tests/test_causal.py'
@@ -41,6 +45,8 @@ jobs:
         run: |
           python -I -m unittest discover -s tests -p 'test_gpt*.py' -v
           python -I -m unittest discover -s tests -p 'test_causal.py' -v
+          python -I -m unittest discover -s tests -p 'test_tune_gpt2.py' -v
+          python benchmarks/check_target.py benchmarks/target-cpu.json
       - name: Run paired full-parameter GPT-2 updates
         shell: bash
         run: |

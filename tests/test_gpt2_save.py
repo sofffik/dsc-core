@@ -1,0 +1,101 @@
+"""Exercise local GPT-2 training and checkpoint reuse with no Hub access."""
+import math
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+try:
+    import torch
+    from transformers import GPT2Config, GPT2LMHeadModel, GPT2TokenizerFast
+    from tokenizers import ByteLevelBPETokenizer
+except ModuleNotFoundError as exc:
+    if exc.name not in ("torch", "transformers", "tokenizers"):
+        raise
+    torch = None
+else:
+    from dsc_core.tune_gpt2 import fine_tune, train_files
+
+
+@unittest.skipUnless(torch is not None, "install the gpt2 extra")
+class GPT2SaveTests(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(torch.set_num_threads, torch.get_num_threads())
+        torch.set_num_threads(1)
+        torch.manual_seed(81)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.start = self.root / "initial"
+        self.start.mkdir()
+        text = "alpha beta gamma\ncafé alpha beta"
+        self.files = []
+        for i, ending in enumerate((".", ".", "!")):
+            path = self.root / f"sample {i}.txt"
+            path.write_text(text + ending, encoding="utf-8")
+            self.files.append(path)
+
+        backend = ByteLevelBPETokenizer()
+        backend.train_from_iterator([text, "alpha beta gamma"], vocab_size=272,
+                                    special_tokens=["<|endoftext|>"], show_progress=False)
+        backend.save(str(self.start / "tokenizer.json"))
+        self.ids = [backend.encode(path.read_text(encoding="utf-8")).ids for path in self.files]
+        eos = backend.token_to_id("<|endoftext|>")
+        config = GPT2Config(vocab_size=backend.get_vocab_size(), n_positions=16, n_embd=16,
+                            n_head=2, n_layer=1, bos_token_id=eos, eos_token_id=eos)
+        model = GPT2LMHeadModel(config)
+        self.initial = model.transformer.wte.weight.detach().clone()
+        model.save_pretrained(self.start, safe_serialization=True)
+
+    def load(self, folder):
+        self.assertTrue((folder / "model.safetensors").is_file())
+        self.assertTrue((folder / "tokenizer.json").is_file())
+        tokenizer = GPT2TokenizerFast.from_pretrained(str(folder), local_files_only=True)
+        actual = [tokenizer.encode(p.read_text(encoding="utf-8"), add_special_tokens=False)
+                  for p in self.files]
+        self.assertEqual(actual, self.ids)
+        return GPT2LMHeadModel.from_pretrained(str(folder), local_files_only=True,
+                                              use_safetensors=True, attn_implementation="sdpa")
+
+    @patch.dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    @patch("dsc_core.tune_gpt2.checkpoint", side_effect=AssertionError("unexpected download"))
+    def test_save_reload_refuse_overwrite_and_continue(self, _download):
+        args = SimpleNamespace(files=self.files, model_dir=self.start, output=self.root / "first",
+                               method="adaptive", device="cpu", threads=1, download=False,
+                               batch_size=3, length=4, epochs=1, lr=0.01, max_steps=None)
+        first = train_files(args)
+        trained = self.load(args.output)
+        self.assertFalse(torch.equal(self.initial, trained.transformer.wte.weight))
+        self.assertLess(first["encoded"], first["rows"])
+        self.assertGreater(first["rows_avoided"], 0)
+        saved = (args.output / "model.safetensors").read_bytes()
+        with self.assertRaises(FileExistsError):
+            train_files(args)
+        self.assertEqual((args.output / "model.safetensors").read_bytes(), saved)
+
+        # A second run must resume from the newly saved weights. Compare it
+        # with an in-memory update starting from that exact checkpoint.
+        args.model_dir = args.output
+        args.output = self.root / "second"
+        args.method = "baseline"
+        second = train_files(args)
+        continued = self.load(args.output)
+        self.assertFalse(torch.equal(trained.transformer.wte.weight, continued.transformer.wte.weight))
+        fine_tune(trained, self.ids, batch_size=args.batch_size, length=args.length,
+                  lr=args.lr, method="baseline")
+        for actual, expected in zip(continued.parameters(), trained.parameters(), strict=True):
+            torch.testing.assert_close(actual, expected, rtol=0, atol=1e-7)
+        self.assertEqual(second["encoded"], second["rows"])
+        self.assertEqual(second["rows_avoided"], 0)
+        self.assertEqual(first["steps"], second["steps"])
+        for result, method, folder in ((first, "adaptive", "first"), (second, "baseline", "second")):
+            self.assertEqual(result["method"], method)
+            self.assertEqual(result["output"], str(self.root / folder))
+            self.assertEqual(result["device"], "cpu")
+            self.assertEqual(result["files"], len(self.files))
+            self.assertEqual(result["targets"], sum(len(ids) - 1 for ids in self.ids))
+            self.assertEqual(result["rows"], sum(math.ceil((len(ids) - 1) / args.length)
+                                                 for ids in self.ids))
+            self.assertTrue(math.isfinite(result["mean_nll"]))

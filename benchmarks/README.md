@@ -14,6 +14,10 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.4.0 time to a fixed validation target
+
+Use the [GPT-2 protocol](../docs/GPT2.md) to compare a fixed improvement in validation loss. [Raw measurements](target-cpu.json) include the loss trajectory with and without grouping, elapsed time including validation, training-only time and a separate test file. Run `python benchmarks/check_target.py benchmarks/target-cpu.json` to recompute the report without a model download.
+
 ## Version 0.3.0 pretrained GPT-2
 
 [Training protocol and limits](../docs/GPT2.md) · [Raw CPU measurements](gpt2-cpu.json) · [Summary checker](check_gpt2.py). Recompute the table with `python benchmarks/check_gpt2.py benchmarks/gpt2-cpu.json`. The checker uses only the standard library. The [combined GPU notebook](../examples/DSC-Core-Both.ipynb) runs both the earlier controls and the new language model. Regenerate it with `python tools/build_combined_notebook.py`.
