@@ -1,12 +1,20 @@
-# DSC Core 0.2.2
+# DSC Core 0.3.0
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
-This standalone Python project includes a small neural network, a command-line interface, an editor example, a Git adapter and two training experiments. The default package runs locally on CPU with NumPy. An optional three-layer PyTorch Transformer supports CPU and CUDA devices. MLCodec is only needed as an optional source of historical benchmark data.
+This standalone Python project includes a small neural network, a command-line interface, an editor example, a Git adapter and training experiments. The default package runs locally on CPU with NumPy. An optional three-layer PyTorch Transformer supports CPU and CUDA devices. MLCodec is only needed as an optional source of historical benchmark data.
 
-**Current scope.** The model predicts the next byte from 16 previous bytes. It can measure how surprising the text is to that model. It cannot tell you whether a patch is correct, write code or assess a document's meaning. The measured savings apply to this local model. A model that reads the entire file may depend on every earlier edit.
+**Current scope.** The small local model predicts the next byte from 16 previous bytes. It can measure how surprising the text is to that model. It cannot tell you whether a patch is correct, write code or assess a document's meaning. The measured savings apply to this local model. A model that reads the entire file may depend on every earlier edit.
 
 [Applications](docs/APPLICATIONS.md) · [Training guide](docs/TRAINING.md) · [PyTorch and CUDA](docs/PYTORCH.md) · [Measurements and reproduction](benchmarks/README.md) · [VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md)
+
+## Pretrained GPT-2 experiment
+
+DSC now supports an optional [GPT-2 training adapter](docs/GPT2.md). It groups identical input sequences in one minibatch and preserves every next-token target. The model still learns at all positions. The local byte model's edit cache remains separate.
+
+In a short CPU experiment with **124,439,808 trainable parameters**, three SGD updates on four real C revisions took 7.924 seconds with standard training and 5.757 with grouping. Median time fell by 27.3% across four matched seeds. On unrelated windows from different Python files the same check added 0.8%. The benchmark uses dropout-free training with short chunks. [See all 24 fits](benchmarks/gpt2-cpu.json) and the [test protocol](docs/GPT2.md).
+
+[Run the 0.2.2 controls and GPT-2 in one Colab notebook](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Both.ipynb). The two GitHub workflows can run in parallel on separate CPU runners. In Colab, the experiments take turns on one GPU to keep timings independent.
 
 ## Ready to run
 

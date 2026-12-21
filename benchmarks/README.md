@@ -14,6 +14,10 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.3.0 pretrained GPT-2
+
+[Training protocol and limits](../docs/GPT2.md) · [Raw CPU measurements](gpt2-cpu.json) · [Summary checker](check_gpt2.py). Recompute the table with `python benchmarks/check_gpt2.py benchmarks/gpt2-cpu.json`. The checker uses only the standard library. The [combined GPU notebook](../examples/DSC-Core-Both.ipynb) runs both the earlier controls and the new language model. Regenerate it with `python tools/build_combined_notebook.py`.
+
 ## Version 0.2.2 training controls
 
 [Compare eight methods and test rare repeats](CONTROLS.md) on real C revisions, uniform bytes and matching offsets. The comparison includes a separate PyTorch model, three AdamW implementations and a grouping control using `torch.unique`. The [0.2.1 T4 results](../docs/PYTORCH.md#tesla-t4-results-for-021) apply to the four older methods only.

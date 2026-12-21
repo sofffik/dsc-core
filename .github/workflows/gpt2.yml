@@ -1,0 +1,48 @@
+name: Pretrained GPT-2
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/gpt2.yml'
+      - 'dsc_core/causal.py'
+      - 'benchmarks/gpt*.py'
+      - 'benchmarks/check_gpt2.py'
+      - 'tests/test_causal.py'
+      - 'tests/test_gpt*.py'
+      - 'tools/build_combined_notebook.py'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: GPT-2 loss, gradients and paired updates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch and the GPT-2 extra
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install '.[gpt2]'
+      - name: Check all-token loss and gradients against Transformers
+        run: |
+          python -I -m unittest discover -s tests -p 'test_gpt*.py' -v
+          python -I -m unittest discover -s tests -p 'test_causal.py' -v
+      - name: Run paired full-parameter GPT-2 updates
+        shell: bash
+        run: |
+          python benchmarks/gpt2.py --model-dir "$RUNNER_TEMP/gpt2" --download --device cpu --steps 2 --batch-size 4 --length 16 --repeats 2 > paired.json
+          python benchmarks/check_gpt2.py paired.json | tee -a "$GITHUB_STEP_SUMMARY"

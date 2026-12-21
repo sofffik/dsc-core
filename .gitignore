@@ -9,3 +9,7 @@ dist/
 
 !release/example.npz
 !release/transformer.npz
+
+# Pinned public weights are downloaded outside the package.
+gpt2-local/
+*.safetensors
