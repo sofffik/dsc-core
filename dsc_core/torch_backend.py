@@ -15,6 +15,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .model import WINDOW, _contexts, _byte_ids
+from .packed import packed_batches
 from .scoring import Scorer
 from .training import batches
 
@@ -39,10 +40,17 @@ class Block(nn.Module):
         self.ff = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 4 * width),
                                 nn.GELU(), nn.Linear(4 * width, width))
 
-    def forward(self, state):
+    def forward(self, state, *, last_only=False):
         b, t, d = state.shape
         qkv = self.qkv(self.norm(state)).view(b, t, 3, self.heads, d // self.heads)
         q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
+        if last_only:
+            # Only the last query survives the readout. Its full causal row
+            # includes all keys. A 1 x t causal mask would hide keys 1..t-1.
+            h = F.scaled_dot_product_attention(q[:, :, -1:, :], k, v,
+                                                is_causal=False, dropout_p=0.0)
+            final = state[:, -1] + self.project(h.reshape(b, d))
+            return final + self.ff(final)
         h = F.scaled_dot_product_attention(q, k, v, is_causal=True, dropout_p=0.0)
         state = state + self.project(h.transpose(1, 2).reshape(b, t, d))
         return state + self.ff(state)
@@ -60,11 +68,26 @@ class ByteTransformer(nn.Module):
         self.blocks = nn.Sequential(*(Block(width, heads) for _ in range(layers)))
         self.readout = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 256))
 
-    def forward(self, x):
+    def forward(self, x, *, last_only=False):
         if x.ndim != 2 or x.shape[1] != WINDOW:
             raise ValueError(f"expected rows of {WINDOW} byte IDs")
-        states = self.blocks(self.embedding(x) + self.position)
-        return self.readout(states[:, -1])
+        states = self.embedding(x) + self.position
+        if last_only:
+            for i, block in enumerate(self.blocks):
+                if i == len(self.blocks) - 1:
+                    return self.readout(block(states, last_only=True))
+                states = block(states)
+        return self.readout(self.blocks(states)[:, -1])
+
+
+METHODS = ("baseline", "auto", "grouped", "fast", "fast-auto")
+
+
+def _packed_loss(model, x, y, inverse):
+    logits = model(x, last_only=True)
+    if inverse is not None:
+        logits = logits.index_select(0, inverse)
+    return F.cross_entropy(logits, y), len(x)
 
 
 def batch_loss(model, x, y, method="auto"):
@@ -75,19 +98,23 @@ def batch_loss(model, x, y, method="auto"):
     """
     if type(model) is not ByteTransformer:
         raise TypeError("only the deterministic ByteTransformer is supported")
-    if method not in ("baseline", "grouped", "auto"):
+    if method not in METHODS:
         raise ValueError("unknown training method")
     x, y = _contexts(x), _byte_ids(y)
     if y.shape != (len(x),):
         raise ValueError("one target per context required")
     inverse = None
-    if method != "baseline" and (method == "grouped" or len(x) >= 16):
+    if method not in ("baseline", "fast") and (method == "grouped" or len(x) >= 16):
         keys = x.view(np.dtype((np.void, WINDOW))).ravel()
         _, keep, idx = np.unique(keys, return_index=True, return_inverse=True)
         if method == "grouped" or len(keep) * 8 <= len(x) * 7:
             x = x[keep]
             inverse = idx.reshape(-1)
     device = model.position.device
+    if method in ("fast", "fast-auto"):
+        return _packed_loss(model, torch.tensor(x, dtype=torch.long, device=device),
+                            torch.tensor(y, dtype=torch.long, device=device),
+                            None if inverse is None else torch.as_tensor(inverse, dtype=torch.long, device=device))
     logits = model(torch.tensor(x, dtype=torch.long, device=device))
     if inverse is not None:
         logits = logits.index_select(0, torch.as_tensor(inverse, dtype=torch.long, device=device))
@@ -97,15 +124,34 @@ def batch_loss(model, x, y, method="auto"):
 
 def fit(model, corpus, *, steps=100, batch_size=64, seed=42, method="auto",
         sampling="random", lr=0.0003):
-    """Fit in place. Pass a fixed initial state and seed to compare methods."""
+    """Fit in place. Use fixed initial weights, seeds and sampling for comparisons.
+
+    Fast modes pack transfers across steps but update once per minibatch.
+    Fast-auto additionally shares equal inputs within each minibatch.
+    """
+    if type(model) is not ByteTransformer:
+        raise TypeError("only the deterministic ByteTransformer is supported")
+    if method not in METHODS:
+        raise ValueError("unknown training method")
     if not np.isfinite(lr) or lr <= 0:
         raise ValueError("learning rate must be positive")
     model.train()
-    opt = torch.optim.AdamW(model.parameters(), lr=lr)
+    device = model.position.device
+    fast = method in ("fast", "fast-auto")
+    use_fused = fast and device.type == "cuda" and model.position.dtype == torch.float32
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, **({"fused": True} if use_fused else {}))
+    if fast:
+        iterator = packed_batches(corpus, steps, batch_size, seed, sampling, device,
+                                  grouped=method == "fast-auto")
+    else:
+        iterator = batches(corpus, steps, batch_size, np.random.default_rng(seed), sampling)
     encoded = 0
-    for x, target in batches(corpus, steps, batch_size, np.random.default_rng(seed), sampling):
+    for batch in iterator:
         opt.zero_grad(set_to_none=True)
-        loss, count = batch_loss(model, x, target, method)
+        if fast:
+            loss, count = _packed_loss(model, *batch)
+        else:
+            loss, count = batch_loss(model, *batch, method=method)
         loss.backward()
         opt.step()
         encoded += count
@@ -119,9 +165,10 @@ class TorchScorer(Scorer):
     """A detached snapshot. Recreate after training to use updated weights."""
     batch_size = 128
 
-    def __init__(self, model):
+    def __init__(self, model, *, last_only=False):
         if type(model) is not ByteTransformer:
             raise TypeError("expected a ByteTransformer")
+        self._last_only = last_only
         self._network = copy.deepcopy(model).eval().requires_grad_(False)
         self._previous = None
 
@@ -129,7 +176,7 @@ class TorchScorer(Scorer):
     def _predict_rows(self, tokens, rows):
         samples = tokens[rows[:, None] + np.arange(WINDOW + 1)]
         ids = torch.as_tensor(samples, device=self._network.position.device, dtype=torch.long)
-        logits = self._network(ids[:, :-1])
+        logits = self._network(ids[:, :-1], last_only=self._last_only)
         losses = F.cross_entropy(logits, ids[:, -1], reduction="none")
         values = losses.double().cpu().numpy()
         if not np.isfinite(values).all():
@@ -181,13 +228,14 @@ def main(argv=None):
     train.add_argument("--steps", type=int, default=100)
     train.add_argument("--batch-size", type=int, default=64)
     train.add_argument("--seed", type=int, default=42)
-    train.add_argument("--method", choices=("baseline", "auto", "grouped"), default="auto")
+    train.add_argument("--method", choices=METHODS, default="fast-auto")
     train.add_argument("--sampling", choices=("random", "aligned"), default="random")
     train.add_argument("-o", "--output", type=Path, required=True)
     compare = commands.add_parser("compare")
     compare.add_argument("before", type=Path)
     compare.add_argument("after", type=Path)
     compare.add_argument("--model", type=Path, required=True)
+    compare.add_argument("--fast", action="store_true", help="verify final-query scoring against the original")
     args = p.parse_args(argv)
     try:
         if args.threads < 1:
@@ -203,15 +251,15 @@ def main(argv=None):
             start = perf_counter()
             result = fit(model, corpus, steps=args.steps, batch_size=args.batch_size,
                          seed=args.seed, method=args.method, sampling=args.sampling)
-            result.update(seconds=perf_counter() - start, output=str(args.output))
+            result.update(seconds=perf_counter() - start, output=str(args.output), method=args.method)
             save_transformer(model, args.output)
         else:
             model = load_transformer(args.model, device)
-            session = TorchScorer(model)
+            session = TorchScorer(model, last_only=args.fast)
             session.score(args.before.read_bytes())
             data = args.after.read_bytes()
             score = session.score(data, "auto")
-            full = session.score(data, "full")
+            full = (TorchScorer(model) if args.fast else session).score(data, "full")
             diff = float(np.max(np.abs(score.losses - full.losses), initial=0))
             result = dict(reused=score.reused, computed=score.computed, max_loss_diff=diff,
                           top1_differences=int(np.count_nonzero(score.predictions != full.predictions)))

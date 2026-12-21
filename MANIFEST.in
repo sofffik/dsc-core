@@ -1,5 +1,6 @@
 include LICENSE.md COMMERCIAL.md
 recursive-include benchmarks *.py *.json *.csv *.md
 recursive-include docs *.md
-recursive-include examples *.py *.js *.md *.json *.yml
+recursive-include examples *.py *.js *.md *.json *.yml *.ipynb
+include tools/build_speed_notebook.py
 recursive-include tests *.py

@@ -14,7 +14,27 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
-## Version 0.2 measurements
+## Version 0.2.1 training speed
+
+The [public history run](speed-cpu.json) and [constructed Python demo](speed-demo-cpu.json) compare the earlier `baseline` and `auto` methods with `fast` and `fast-auto`. Install the [PyTorch extra](../docs/PYTORCH.md) first. To reproduce the runs use one thread and four seeds.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python benchmarks/speed.py --device cpu --steps 36 --batch-size 64 --repeats 4 --repo ../mlcodec-history > history-run.json
+python benchmarks/speed.py --device cpu --steps 36 --batch-size 64 --repeats 4 > demo-run.json
+```
+
+The history run uses four revisions of `src_c/fdl4.c` and checks 512 targets from `src_c/fdli.c`. The demo substitutes three different numbers for 256 in copies of `dsc_core/model.py` and checks 512 targets from `dsc_core/scoring.py`. Repetition is deliberately high in the demo. Compare methods within the same dataset, batch size and sampling strategy.
+
+Each group of four seeds balances execution order. Starting weights, samples and update counts match within each seed. Timings include optimizer setup, sampling, duplicate detection when enabled, packing, transfers and updates. They exclude warm-up, file loading, model construction and validation. The reference scorer measures validation loss for all methods. The summary checks finite losses and rejects a comparison if mean loss differs by more than 0.001 nats per byte from the baseline or between the compared methods.
+
+- `ratio` divides the control's median time by the candidate's median time. The documentation uses these median times to calculate percentage savings.
+- `median_paired_ratio` takes the median of the per-seed speed ratios. Values above 1 favour the first named method. Check `verified` and the number of wins before interpreting a speed ratio.
+- `fast-auto_vs_auto` measures the upgrade. `fast_vs_baseline` measures the new computation and data handling without grouping. `fast-auto_vs_fast` measures the effect of enabling automatic grouping on the new path.
+
+Use `--device cuda` for synchronized GPU timings or [run the Colab notebook](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Speed.ipynb). The notebook includes the source and five snapshot identifiers. Run `python tools/build_speed_notebook.py` from the project root to regenerate it. CI checks that it matches the source and runs a short CPU comparison. CI does not enforce a timing threshold.
+
+## Version 0.2.0 measurements
 
 - [reuse.csv](reuse.csv) compares full, prefix, both ends, interior search and automatic matching on 45 adjacent pairs. All predictions must match and per-target losses must agree to 1e-12. Each method starts with the same original. Three repetitions rotate their order. We sum the per-pair median seconds. The small timing model trained for 200 baseline steps on `model.py` only, batch 256, seed 42. Its 22.10% top-1 accuracy reflects this limited training set. The release checkpoints have separate training recipes.
 - [quality.csv](quality.csv) uses the four newest pinned `src_c/fdl4.c` versions and the whole newest `src_c/fdli.c` as validation. Adam runs for 180 steps at 0.01 with 256 examples per step. The seed rotates method order. Five seeds (51 through 55) measure training time to the first validation checkpoint at or below 2.50 nats per byte. Snapshots are taken every ten steps from 100, evaluated after training and excluded from the timer. This threshold was chosen for this dataset. See [training](../docs/TRAINING.md).

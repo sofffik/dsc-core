@@ -11,7 +11,7 @@ The included model predicts a byte from the 16 bytes just before it. A one-byte 
 | Coding assistant | Compare two source files or keep a scorer open after each save. Check how many predictions were reused. | A code assistant must use this particular score to benefit. There is no code generation or bug detector here. |
 | GitHub pull request | Compare local Git commits. Try the optional read-only workflow in a test repository. | The template was tested locally. Its end-to-end time on hosted Actions has yet to be measured. |
 | Document editor | Send successive drafts through the local stream. A VS Code example displays reused and computed counts on save. | The extension was tested against a simulated editor API and a real Python process. Desktop usability and save latency need a live editor trial. |
-| Local neural network | Train the NumPy predictor or the optional [three-layer PyTorch model](PYTORCH.md). Compare reused predictions with a full pass. | Each different architecture needs a separate proof of what an edit can affect. No GPU or general language-model speedup has been measured. |
+| Local neural network | Train the NumPy predictor or the optional [three-layer PyTorch model](PYTORCH.md). Compare reused predictions with a full pass. | A [T4 trial](PYTORCH.md#tesla-t4-results-for-020) found training savings for large batches of related versions. Each architecture needs its own check of what an edit can affect. |
 
 ## A code edit
 

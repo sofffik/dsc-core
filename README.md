@@ -1,4 +1,4 @@
-# DSC Core 0.2.0
+# DSC Core 0.2.1
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
@@ -10,7 +10,7 @@ This standalone Python project includes a small neural network, a command-line i
 
 ## Ready to run
 
-[English PDF guide](docs/DSC-Core-0.2-Guide.pdf) · [Installable wheel and both trained models](release/README.md) · [GPU notebook](examples/DSC-Core-GPU.ipynb)
+[English PDF guide](docs/DSC-Core-0.2-Guide.pdf) · [Installable wheel and both trained models](release/README.md) · [Compare training speeds in Colab](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Speed.ipynb)
 
 Run the two included checkpoints on an example edit without training. The [release instructions](release/README.md) include file verification and the training commands.
 
@@ -62,7 +62,18 @@ A separate local Git trial compared three successive MLCodec commits. Reviewing 
 
 The optimized NumPy backward pass reached a validation threshold of 2.50 nats per byte in 0.229 s versus 0.537 s for the reference implementation. Both used the same random batches. These are medians over five seeds on a small model. The speedup here comes from accumulating gradients more efficiently.
 
-For the optional 1,434,304-parameter PyTorch model, grouping repeated inputs reduced median time for 36 training steps from 5.024 to 3.353 seconds on CPU with shared-offset sampling. On randomly sampled batches the number of saved rows was only 0.12%. CUDA execution and GPU memory use remain unverified.
+The optional PyTorch model predicts one byte at a time. Its final layer now finishes only the position used for that prediction. Earlier layers still process the entire 16-byte window. During training the new `fast-auto` method also prepares multiple batches together and shares work between repeated examples within each batch.
+
+On four real revisions of a C file, **36 steps took 19–20% less CPU time** than the previous `auto` method. Times are medians over four matched seeds. Each method saw the same examples in the same order within each row.
+
+| Training examples | Previous `auto` | New `fast-auto` | Time saved |
+| --- | ---: | ---: | ---: |
+| Random byte positions | 5.184 s | 4.201 s | 19.0% |
+| Same offset across versions | 3.711 s | 2.956 s | 20.4% |
+
+These short runs measure time per fixed amount of training. They do not establish how quickly the model reaches a given quality. [Raw CPU measurements](benchmarks/speed-cpu.json) include the original baseline and a version without duplicate detection.
+
+**When does grouping help on a GPU?** In a reported [Tesla T4 experiment with 0.2.0](docs/PYTORCH.md#tesla-t4-results-for-020), grouping saved 25–27% of training time for batches of 256 and 1024 examples sampled at shared offsets. Random positions showed no consistent benefit. This measured `auto` against `baseline`. GPU speed for the new `fast-auto` method still needs measurement. In the [speed notebook](examples/DSC-Core-Speed.ipynb), select a GPU runtime, run all cells and check `fast-auto_vs_auto`. A verified ratio above 1 favours the new method.
 
 See [how to choose a method](docs/TRAINING.md) and [the paired CPU trials](benchmarks/README.md) for other cases, quality checks and limits.
 
