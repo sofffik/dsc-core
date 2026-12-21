@@ -31,7 +31,7 @@ def _projections(model):
 
 
 @contextmanager
-def _direct_step(model, lr):
+def _direct_step(model, lr, *, direct_head=True):
     """Apply SGD after backward, retaining the two factors of each matrix gradient.
 
     For Y = X W, dW = X.T @ dY. Autograd still computes dX, bias and
@@ -39,7 +39,9 @@ def _direct_step(model, lr):
     """
     layers, head, embedding = _projections(model)
     # Consume the large vocabulary gradient first so it can be freed early.
-    matrices = [head, *layers]
+    # The benchmark can leave the tied weight to ordinary autograd + SGD.
+    matrices = [head, *layers] if direct_head else layers
+    captured = [*matrices, embedding] if direct_head else matrices
     handles = []
     pending = {}
 
@@ -67,13 +69,14 @@ def _direct_step(model, lr):
 
     @torch.no_grad()
     def apply():
-        if len(pending) != len(matrices) + 1:
+        if len(pending) != len(captured):
             raise RuntimeError("incomplete GPT-2 backward pass")
-        # Reduce repeated IDs before touching the embedding matrix.
-        ids, grad = pending.pop(embedding)
-        unique, indices = torch.unique(ids.reshape(-1), return_inverse=True)
-        contributions = grad.new_zeros((len(unique), grad.shape[1]))
-        contributions.index_add_(0, indices, grad)
+        if direct_head:
+            # Reduce repeated IDs before touching the embedding matrix.
+            ids, grad = pending.pop(embedding)
+            unique, indices = torch.unique(ids.reshape(-1), return_inverse=True)
+            contributions = grad.new_zeros((len(unique), grad.shape[1]))
+            contributions.index_add_(0, indices, grad)
         for layer in matrices:
             x, dy = pending.pop(layer)
             x = x.flatten(0, 1)
@@ -81,7 +84,8 @@ def _direct_step(model, lr):
             left, right = (dy.T, x) if layer is head else (x.T, dy)
             layer.weight.addmm_(left, right, alpha=-lr)
             del x, dy, left, right
-        embedding.weight.index_add_(0, unique, contributions, alpha=-lr)
+        if direct_head:
+            embedding.weight.index_add_(0, unique, contributions, alpha=-lr)
         for p in model.parameters():
             if p.grad is not None:
                 p.add_(p.grad, alpha=-lr)
@@ -98,7 +102,7 @@ def _direct_step(model, lr):
     try:
         for layer in matrices:
             layer.weight.requires_grad_(False)
-        for layer in [*matrices, embedding]:
+        for layer in captured:
             handles.append(layer.register_forward_hook(capture))
         yield step
     finally:

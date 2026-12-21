@@ -1,0 +1,646 @@
+{
+  "revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+  "trainable_parameters": 124439808,
+  "device": "cpu",
+  "dtype": "float32",
+  "steps": 6,
+  "trials": 2,
+  "batch_size": 8,
+  "length": 16,
+  "shared_prefix": 12,
+  "threads": 4,
+  "seed": 807,
+  "lr": 5e-05,
+  "private_weights": true,
+  "test_file": "dsc_core/cli.py",
+  "test_targets": 128,
+  "torch": "2.16.0+cpu",
+  "transformers": "4.57.6",
+  "lomo_optim": "0.1.1",
+  "torch_optimi": "0.3.4",
+  "workloads": {
+    "unique": {
+      "trials": [
+        {
+          "order": [
+            "torch",
+            "lomo",
+            "optimi",
+            "blocks",
+            "direct",
+            "prefix"
+          ],
+          "runs": {
+            "torch": {
+              "seconds": 7.407122267999512,
+              "training_nll": [
+                4.968432426452637,
+                4.819262504577637,
+                4.838572025299072,
+                4.998889923095703,
+                4.9424896240234375,
+                4.851520538330078
+              ],
+              "test_nll": 5.163247715914622,
+              "peak_rss_bytes": 1847373824,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "lomo": {
+              "seconds": 10.16005080999821,
+              "training_nll": [
+                4.968432426452637,
+                4.819262504577637,
+                4.838572025299072,
+                4.998889923095703,
+                4.9424896240234375,
+                4.851520538330078
+              ],
+              "test_nll": 5.163247715914622,
+              "peak_rss_bytes": 1582678016,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "optimi": {
+              "seconds": 6.206940634998318,
+              "training_nll": [
+                4.968432426452637,
+                4.819262504577637,
+                4.838572025299072,
+                4.998889923095703,
+                4.9424896240234375,
+                4.851520538330078
+              ],
+              "test_nll": 5.163247715914622,
+              "peak_rss_bytes": 1581641728,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "blocks": {
+              "seconds": 9.575255720999849,
+              "training_nll": [
+                4.968432426452637,
+                4.81926155090332,
+                4.8385725021362305,
+                4.998889446258545,
+                4.9424896240234375,
+                4.851520538330078
+              ],
+              "test_nll": 5.1632480742409825,
+              "peak_rss_bytes": 1581379584,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 4.57763671875e-05,
+              "max_training_diff": 9.5367431640625e-07,
+              "test_diff": 3.5832636058330536e-07
+            },
+            "direct": {
+              "seconds": 6.984723497000232,
+              "training_nll": [
+                4.968432426452637,
+                4.81926155090332,
+                4.838571548461914,
+                4.998889923095703,
+                4.942490577697754,
+                4.851522922515869
+              ],
+              "test_nll": 5.163249717676081,
+              "peak_rss_bytes": 1450029056,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 6.103515625e-05,
+              "max_training_diff": 2.384185791015625e-06,
+              "test_diff": 2.001761458814144e-06
+            },
+            "prefix": {
+              "seconds": 5.882624751000549,
+              "training_nll": [
+                4.968432426452637,
+                4.81926155090332,
+                4.838571548461914,
+                4.998889923095703,
+                4.942490577697754,
+                4.851522922515869
+              ],
+              "test_nll": 5.163249717676081,
+              "peak_rss_bytes": 1450201088,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 6.103515625e-05,
+              "max_training_diff": 2.384185791015625e-06,
+              "test_diff": 2.001761458814144e-06
+            }
+          }
+        },
+        {
+          "order": [
+            "prefix",
+            "direct",
+            "blocks",
+            "optimi",
+            "lomo",
+            "torch"
+          ],
+          "runs": {
+            "prefix": {
+              "seconds": 5.344506599998567,
+              "training_nll": [
+                4.968432426452637,
+                4.81926155090332,
+                4.838571548461914,
+                4.998889923095703,
+                4.942490577697754,
+                4.851522922515869
+              ],
+              "test_nll": 5.163249717676081,
+              "peak_rss_bytes": 1450192896,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 6.103515625e-05,
+              "max_training_diff": 2.384185791015625e-06,
+              "test_diff": 2.001761458814144e-06
+            },
+            "direct": {
+              "seconds": 11.186583291997522,
+              "training_nll": [
+                4.968432426452637,
+                4.81926155090332,
+                4.838571548461914,
+                4.998889923095703,
+                4.942490577697754,
+                4.851522922515869
+              ],
+              "test_nll": 5.163249717676081,
+              "peak_rss_bytes": 1449967616,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 6.103515625e-05,
+              "max_training_diff": 2.384185791015625e-06,
+              "test_diff": 2.001761458814144e-06
+            },
+            "blocks": {
+              "seconds": 10.539871158998722,
+              "training_nll": [
+                4.968432426452637,
+                4.81926155090332,
+                4.8385725021362305,
+                4.998889446258545,
+                4.9424896240234375,
+                4.851520538330078
+              ],
+              "test_nll": 5.1632480742409825,
+              "peak_rss_bytes": 1536409600,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 4.57763671875e-05,
+              "max_training_diff": 9.5367431640625e-07,
+              "test_diff": 3.5832636058330536e-07
+            },
+            "optimi": {
+              "seconds": 9.230465107997588,
+              "training_nll": [
+                4.968432426452637,
+                4.819262504577637,
+                4.838572025299072,
+                4.998889923095703,
+                4.9424896240234375,
+                4.851520538330078
+              ],
+              "test_nll": 5.163247715914622,
+              "peak_rss_bytes": 1579786240,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "lomo": {
+              "seconds": 10.106084556999122,
+              "training_nll": [
+                4.968432426452637,
+                4.819262504577637,
+                4.838572025299072,
+                4.998889923095703,
+                4.9424896240234375,
+                4.851520538330078
+              ],
+              "test_nll": 5.163247715914622,
+              "peak_rss_bytes": 1554325504,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "torch": {
+              "seconds": 8.707713002000673,
+              "training_nll": [
+                4.968432426452637,
+                4.819262504577637,
+                4.838572025299072,
+                4.998889923095703,
+                4.9424896240234375,
+                4.851520538330078
+              ],
+              "test_nll": 5.163247715914622,
+              "peak_rss_bytes": 1847480320,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            }
+          }
+        }
+      ],
+      "data_sha256": "86452f092b58cd8ba4c4c2b09d2932b0111f4481b695be398d2d486969ce83ed",
+      "median_s": {
+        "torch": 8.057417635000093,
+        "lomo": 10.133067683498666,
+        "optimi": 7.718702871497953,
+        "blocks": 10.057563439999285,
+        "direct": 9.085653394498877,
+        "prefix": 5.613565675499558
+      }
+    },
+    "shared": {
+      "trials": [
+        {
+          "order": [
+            "torch",
+            "lomo",
+            "optimi",
+            "blocks",
+            "direct",
+            "prefix",
+            "torch_prefix",
+            "lomo_prefix",
+            "optimi_prefix"
+          ],
+          "runs": {
+            "torch": {
+              "seconds": 12.681619939001394,
+              "training_nll": [
+                5.28227424621582,
+                5.982189178466797,
+                5.771670341491699,
+                5.860795974731445,
+                5.5410261154174805,
+                5.576170921325684
+              ],
+              "test_nll": 5.202342285192572,
+              "peak_rss_bytes": 1847422976,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "lomo": {
+              "seconds": 8.102491014997213,
+              "training_nll": [
+                5.28227424621582,
+                5.982189178466797,
+                5.771670341491699,
+                5.860795974731445,
+                5.5410261154174805,
+                5.576170921325684
+              ],
+              "test_nll": 5.202342285192572,
+              "peak_rss_bytes": 1581625344,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "optimi": {
+              "seconds": 6.9503418569984206,
+              "training_nll": [
+                5.28227424621582,
+                5.982189178466797,
+                5.771670341491699,
+                5.860795974731445,
+                5.5410261154174805,
+                5.576170921325684
+              ],
+              "test_nll": 5.202342285192572,
+              "peak_rss_bytes": 1581744128,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "blocks": {
+              "seconds": 5.551807759999065,
+              "training_nll": [
+                5.28227424621582,
+                5.982189178466797,
+                5.771670341491699,
+                5.860795497894287,
+                5.541025638580322,
+                5.576171398162842
+              ],
+              "test_nll": 5.202342527627479,
+              "peak_rss_bytes": 1554505728,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 3.0517578125e-05,
+              "max_training_diff": 4.76837158203125e-07,
+              "test_diff": 2.4243490770459175e-07
+            },
+            "direct": {
+              "seconds": 4.847630342999764,
+              "training_nll": [
+                5.28227424621582,
+                5.982189655303955,
+                5.771669387817383,
+                5.8607940673828125,
+                5.541024208068848,
+                5.576171875
+              ],
+              "test_nll": 5.202339681738522,
+              "peak_rss_bytes": 1450655744,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 7.62939453125e-05,
+              "max_training_diff": 1.9073486328125e-06,
+              "test_diff": 2.6034540496766567e-06
+            },
+            "prefix": {
+              "seconds": 2.701986919000774,
+              "training_nll": [
+                5.2822747230529785,
+                5.982187271118164,
+                5.771668910980225,
+                5.860795974731445,
+                5.541026592254639,
+                5.576170444488525
+              ],
+              "test_nll": 5.202340329356957,
+              "peak_rss_bytes": 1450192896,
+              "encoded_positions": 257,
+              "top1_changes": 0,
+              "max_token_diff": 6.103515625e-05,
+              "max_training_diff": 1.9073486328125e-06,
+              "test_diff": 1.9558356143534184e-06
+            },
+            "torch_prefix": {
+              "seconds": 3.7024480990003212,
+              "training_nll": [
+                5.2822747230529785,
+                5.982190132141113,
+                5.771671295166016,
+                5.860795021057129,
+                5.541026592254639,
+                5.576170921325684
+              ],
+              "test_nll": 5.202341871277895,
+              "peak_rss_bytes": 1757687808,
+              "encoded_positions": 257,
+              "top1_changes": 0,
+              "max_token_diff": 4.57763671875e-05,
+              "max_training_diff": 9.5367431640625e-07,
+              "test_diff": 4.1391467675566673e-07
+            },
+            "lomo_prefix": {
+              "seconds": 3.704292465998151,
+              "training_nll": [
+                5.2822747230529785,
+                5.982190132141113,
+                5.771671295166016,
+                5.860795021057129,
+                5.541026592254639,
+                5.576170921325684
+              ],
+              "test_nll": 5.202341871277895,
+              "peak_rss_bytes": 1450409984,
+              "encoded_positions": 257,
+              "top1_changes": 0,
+              "max_token_diff": 4.57763671875e-05,
+              "max_training_diff": 9.5367431640625e-07,
+              "test_diff": 4.1391467675566673e-07
+            },
+            "optimi_prefix": {
+              "seconds": 3.2436874240011093,
+              "training_nll": [
+                5.2822747230529785,
+                5.982190132141113,
+                5.771671295166016,
+                5.860795021057129,
+                5.541026592254639,
+                5.576170921325684
+              ],
+              "test_nll": 5.202341871277895,
+              "peak_rss_bytes": 1450557440,
+              "encoded_positions": 257,
+              "top1_changes": 0,
+              "max_token_diff": 4.57763671875e-05,
+              "max_training_diff": 9.5367431640625e-07,
+              "test_diff": 4.1391467675566673e-07
+            }
+          }
+        },
+        {
+          "order": [
+            "optimi_prefix",
+            "lomo_prefix",
+            "torch_prefix",
+            "prefix",
+            "direct",
+            "blocks",
+            "optimi",
+            "lomo",
+            "torch"
+          ],
+          "runs": {
+            "optimi_prefix": {
+              "seconds": 3.885553616000834,
+              "training_nll": [
+                5.2822747230529785,
+                5.982190132141113,
+                5.771671295166016,
+                5.860795021057129,
+                5.541026592254639,
+                5.576170921325684
+              ],
+              "test_nll": 5.202341871277895,
+              "peak_rss_bytes": 1450188800,
+              "encoded_positions": 257,
+              "top1_changes": 0,
+              "max_token_diff": 4.57763671875e-05,
+              "max_training_diff": 9.5367431640625e-07,
+              "test_diff": 4.1391467675566673e-07
+            },
+            "lomo_prefix": {
+              "seconds": 4.293545341999561,
+              "training_nll": [
+                5.2822747230529785,
+                5.982190132141113,
+                5.771671295166016,
+                5.860795021057129,
+                5.541026592254639,
+                5.576170921325684
+              ],
+              "test_nll": 5.202341871277895,
+              "peak_rss_bytes": 1450274816,
+              "encoded_positions": 257,
+              "top1_changes": 0,
+              "max_token_diff": 4.57763671875e-05,
+              "max_training_diff": 9.5367431640625e-07,
+              "test_diff": 4.1391467675566673e-07
+            },
+            "torch_prefix": {
+              "seconds": 4.522740964999684,
+              "training_nll": [
+                5.2822747230529785,
+                5.982190132141113,
+                5.771671295166016,
+                5.860795021057129,
+                5.541026592254639,
+                5.576170921325684
+              ],
+              "test_nll": 5.202341871277895,
+              "peak_rss_bytes": 1758961664,
+              "encoded_positions": 257,
+              "top1_changes": 0,
+              "max_token_diff": 4.57763671875e-05,
+              "max_training_diff": 9.5367431640625e-07,
+              "test_diff": 4.1391467675566673e-07
+            },
+            "prefix": {
+              "seconds": 2.1761607130029006,
+              "training_nll": [
+                5.2822747230529785,
+                5.982187271118164,
+                5.771668910980225,
+                5.860795974731445,
+                5.541026592254639,
+                5.576170444488525
+              ],
+              "test_nll": 5.202340329356957,
+              "peak_rss_bytes": 1450532864,
+              "encoded_positions": 257,
+              "top1_changes": 0,
+              "max_token_diff": 6.103515625e-05,
+              "max_training_diff": 1.9073486328125e-06,
+              "test_diff": 1.9558356143534184e-06
+            },
+            "direct": {
+              "seconds": 7.347596716997941,
+              "training_nll": [
+                5.28227424621582,
+                5.982189655303955,
+                5.771669387817383,
+                5.8607940673828125,
+                5.541024208068848,
+                5.576171875
+              ],
+              "test_nll": 5.202339681738522,
+              "peak_rss_bytes": 1450418176,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 7.62939453125e-05,
+              "max_training_diff": 1.9073486328125e-06,
+              "test_diff": 2.6034540496766567e-06
+            },
+            "blocks": {
+              "seconds": 7.41845562600065,
+              "training_nll": [
+                5.28227424621582,
+                5.982189178466797,
+                5.771670341491699,
+                5.860795497894287,
+                5.541025638580322,
+                5.576171398162842
+              ],
+              "test_nll": 5.202342527627479,
+              "peak_rss_bytes": 1582108672,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 3.0517578125e-05,
+              "max_training_diff": 4.76837158203125e-07,
+              "test_diff": 2.4243490770459175e-07
+            },
+            "optimi": {
+              "seconds": 8.034479194000596,
+              "training_nll": [
+                5.28227424621582,
+                5.982189178466797,
+                5.771670341491699,
+                5.860795974731445,
+                5.5410261154174805,
+                5.576170921325684
+              ],
+              "test_nll": 5.202342285192572,
+              "peak_rss_bytes": 1581572096,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "lomo": {
+              "seconds": 11.980734657001449,
+              "training_nll": [
+                5.28227424621582,
+                5.982189178466797,
+                5.771670341491699,
+                5.860795974731445,
+                5.5410261154174805,
+                5.576170921325684
+              ],
+              "test_nll": 5.202342285192572,
+              "peak_rss_bytes": 1578061824,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            },
+            "torch": {
+              "seconds": 6.789445804999559,
+              "training_nll": [
+                5.28227424621582,
+                5.982189178466797,
+                5.771670341491699,
+                5.860795974731445,
+                5.5410261154174805,
+                5.576170921325684
+              ],
+              "test_nll": 5.202342285192572,
+              "peak_rss_bytes": 1834250240,
+              "encoded_positions": 768,
+              "top1_changes": 0,
+              "max_token_diff": 0.0,
+              "max_training_diff": 0.0,
+              "test_diff": 0.0
+            }
+          }
+        }
+      ],
+      "data_sha256": "e72bdc60866994089b3470ac7b65d97929b9b321f6fc6948ca42493dff1cadfa",
+      "median_s": {
+        "torch": 9.735532872000476,
+        "lomo": 10.04161283599933,
+        "optimi": 7.492410525499508,
+        "blocks": 6.4851316929998575,
+        "direct": 6.097613529998853,
+        "prefix": 2.4390738160018373,
+        "torch_prefix": 4.112594532000003,
+        "lomo_prefix": 3.998918903998856,
+        "optimi_prefix": 3.5646205200009717
+      }
+    }
+  }
+}

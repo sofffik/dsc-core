@@ -23,10 +23,17 @@ def causal_loss(model, tokens, method="adaptive"):
 
     Baseline encodes every row. Grouped merges identical T-token inputs.
     Adaptive uses grouping when it can eliminate at least one row in eight.
+    Prefix also shares partial inputs on supported CPU GPT-2 models.
     No activations are cached across calls.
     """
-    if method not in ("baseline", "adaptive", "grouped"):
-        raise ValueError("method must be baseline, adaptive or grouped")
+    loss, rows, _ = causal_loss_stats(model, tokens, method)
+    return loss, rows
+
+
+def causal_loss_stats(model, tokens, method="adaptive"):
+    """Return mean loss, logical encoded rows and actual encoded positions."""
+    if method not in ("baseline", "adaptive", "grouped", "prefix"):
+        raise ValueError("method must be baseline, adaptive, grouped or prefix")
     if not isinstance(model, torch.nn.Module):
         raise TypeError("expected a PyTorch module")
     if any(module.training for module in model.modules()):
@@ -44,6 +51,15 @@ def causal_loss(model, tokens, method="adaptive"):
 
     x = tokens[:, :-1].contiguous()
     batch, length = x.shape
+    if method == "prefix":
+        from .prefix import model_limit, plan, tree_loss
+        limit = model_limit(model)
+        if length > limit:
+            raise ValueError("context exceeds the model position limit")
+        tree = plan(x, limit)
+        if tree is not None:
+            return tree_loss(model, tree, tokens[:, 1:]), tree.leaves, len(tree.ids)
+        method = "adaptive"
     inverse = None
     if method == "grouped" or (method == "adaptive" and _could_group(x)):
         rows, idx = torch.unique(x, dim=0, return_inverse=True)
@@ -58,7 +74,7 @@ def causal_loss(model, tokens, method="adaptive"):
         raise ValueError("expected logits of shape [encoded rows, T, vocabulary size]")
     if inverse is None:
         y = tokens[:, 1:].reshape(-1).to(device)
-        return F.cross_entropy(logits.flatten(0, 1), y), batch
+        return F.cross_entropy(logits.flatten(0, 1), y), batch, batch * length
 
     # Select one scalar per original target. A single indexing operation
     # accumulates gradients into the shared distributions without expanding
@@ -69,4 +85,4 @@ def causal_loss(model, tokens, method="adaptive"):
     logp = F.log_softmax(logits, dim=-1, dtype=dtype)
     positions = torch.arange(length, device=device)
     selected = logp[inverse.to(device)[:, None], positions, tokens[:, 1:].to(device)]
-    return -selected.mean(), len(x)
+    return -selected.mean(), len(x), len(x) * length

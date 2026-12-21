@@ -64,6 +64,33 @@ class GPT2SaveTests(unittest.TestCase):
         return GPT2LMHeadModel.from_pretrained(str(folder), local_files_only=True,
                                               use_safetensors=True, attn_implementation="sdpa")
 
+    def test_prefix_cli_saves_all_targets_and_matches_the_local_preview(self):
+        files = []
+        for i in range(3):
+            path = self.root / f"branch{i}.txt"
+            path.write_text(f"123456{i}89", encoding="utf-8")
+            files.append(str(path))
+        args = [*files, "--method", "prefix", "--batch-size", "3", "--length", "8",
+                "--model-dir", str(self.start)]
+
+        def run(*options):
+            stream = StringIO()
+            with redirect_stdout(stream):
+                main([*args, *options])
+            return json.loads(stream.getvalue())
+
+        plan = run("--plan-only")
+        out = self.root / "branches"
+        fit = run("--update", "direct", "--output", str(out))
+        self.assertEqual((fit["targets"], fit["encoded_positions"]), (24, 12))
+        self.assertEqual(plan["ordered_positions"], fit["encoded_positions"])
+        self.assertEqual(fit["positions_avoided"], 0.5)
+        self.assertEqual(plan["adaptive_ordered_positions"], 24)
+        self.assertEqual(plan["adaptive_auto_positions"], 24)
+        self.load(out)
+        with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+            run("--plan-only", "--device", "cuda")
+
     def test_preview_with_only_tokenizer_and_then_auto_training(self):
         tokenizer_dir = self.root / "tokenizer"
         tokenizer_dir.mkdir()

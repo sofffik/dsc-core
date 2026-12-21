@@ -9,7 +9,7 @@ except ModuleNotFoundError as exc:
         raise
     torch = None
 else:
-    from dsc_core.batching import encoded_rows, plan_batches
+    from dsc_core.batching import encoded_rows, encoding_counts, plan_batches
 
 
 def cost(batches, method):
@@ -36,6 +36,27 @@ class BatchPlanningTests(unittest.TestCase):
         for batch in result:
             self.assertEqual(encoded_rows(batch, "adaptive"), 1)
             self.assertEqual(encoded_rows(batch, "baseline"), 2)
+
+    def test_auto_clusters_partial_prefixes_and_keeps_each_target(self):
+        batches = [torch.tensor([[2, 3, 4, i, i + 1], [1, 3, 4, i, i + 2]]) for i in (5, 7)]
+
+        def planned(limit):
+            return list(plan_batches(batches, batching="auto", method="prefix", limit=limit))
+
+        self.assertTrue(torch.equal(torch.stack(planned(4)), torch.stack(batches)))
+        after = planned(5)
+        self.assertCountEqual(torch.cat(after).tolist(), torch.cat(batches).tolist())
+        self.assertEqual([encoding_counts(b, "prefix", 5) for b in batches], [(2, 8)] * 2)
+        self.assertEqual([encoding_counts(b, "prefix", 5) for b in after], [(2, 5)] * 2)
+        self.assertEqual([encoded_rows(b, "prefix", 5) for b in after], [2, 2])
+
+    def test_planner_bounds_both_input_size_and_tree_size(self):
+        for n, width in ((5, 1024), (2, 700)):
+            data = torch.zeros((n, width + 1), dtype=torch.long)
+            # Share one third. The first example exceeds the input cap.
+            # In the second case the tree exceeds 1024 nodes.
+            data[:, width // 3] = torch.arange(n)
+            self.assertEqual(encoding_counts(data, "prefix", 8192), (n, n * width))
 
     def test_cutoff(self):
         batch = torch.arange(27).reshape(9, 3)

@@ -15,5 +15,6 @@ a06fac4b0f593ead1ce4f07c197174fb4a8f101d7e3aed6078616454922c057e  release/dsc_co
 705dd79b016251ab905c8c264551217668fa39db41149829f9430471f14b963e  release/dsc_core-0.6.0-py3-none-any.whl
 14534b7295f89acd65247e2dd0fa766001dabfd71acb4f93e9ced121a6ab07c9  release/dsc_core-0.7.0-py3-none-any.whl
 e59a27d934fe6e211ddcbf10bd70cb6a51805f478ec2e29346d090041319555f  release/dsc_core-0.8.0-py3-none-any.whl
-ba4ea809fa2506b99afcbee322b86ced9b8959efee7d65d779392474dac4123a  examples/DSC-Core-Both.ipynb
 96535c99a6ef044480eb89eb9012f3328d5fe822a156ca67c4122c497089e8bd  release/dsc_core-0.8.1-py3-none-any.whl
+343e093023a3c38bb697e87dcd4afb14a03c10c70e104d4e70f157f0ddd9d62c  examples/DSC-Core-Both.ipynb
+174c1caf31306d712acd5f7c0df639cd69698a7fd70d5ceedf7aab18752a37db  release/dsc_core-0.9.0-py3-none-any.whl

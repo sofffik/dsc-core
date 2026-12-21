@@ -1,4 +1,4 @@
-# DSC Core 0.8.1
+# DSC Core 0.9.0
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
@@ -12,7 +12,11 @@ This standalone Python project includes a small neural network, a command-line i
 
 Try [automatic update selection](docs/GPT2.md#choose-an-update-and-optimizer) with `--update auto`. For short CPU batches, DSC can update large matrices directly even when every example is different. For larger batches it can release gradients one at a time. The choice uses estimated memory and model compatibility. It leaves the training order alone.
 
-**New in 0.8.1.** The selector now accounts for all the matrix gradients that direct updates replace. With eight rows of 32 or 64 tokens on GPT-2 small, it selects direct updates. [See the measurements by input length](docs/GPT2.md#input-length-and-memory).
+**New in 0.9.0.** When examples begin with the same prompt but end differently, GPT-2 can now process that beginning once per batch. Try [`--method prefix --plan-only`](docs/GPT2.md#shared-prefixes-on-cpu) on CPU to compare the number of positions with whole-row grouping before loading any weights. See the [comparison with PyTorch, LOMO and Optimi](benchmarks/COMPETITION.md) and the scan of 51 source revisions.
+
+In a short CPU test with 12 shared tokens out of 16, training took **2.44 s** with direct SGD and prefix sharing. Optimi took **3.56 s** using the same sharing. The comparison used two trials of six GPT-2 updates. On 51 real revisions the extra saving was smaller, up to 4.90% fewer encoded positions with automatic batching. On unique inputs the short timings varied too much to establish a reliable ranking.
+
+The selector introduced in 0.8.0 now accounts for all the matrix gradients that direct updates replace. With eight rows of 32 or 64 tokens on GPT-2 small, it selects direct updates. [See the measurements by input length](docs/GPT2.md#input-length-and-memory).
 
 Ordinary SGD is still the default. To train with PyTorch AdamW, add `--optimizer adamw`. AdamW keeps two extra arrays for every trainable parameter and can change the model's predictions. It always uses standard updates. The command saves the model and tokenizer. A new run starts a fresh optimizer.
 

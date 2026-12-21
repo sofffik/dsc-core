@@ -12,6 +12,10 @@ on:
     paths:
       - '.github/workflows/gpt2.yml'
       - 'dsc_core/causal.py'
+      - 'dsc_core/prefix.py'
+      - 'tests/test_compete.py'
+      - 'benchmarks/competitors.txt'
+      - 'benchmarks/check_compete.py'
       - 'dsc_core/batching.py'
       - 'dsc_core/sgd.py'
       - 'dsc_core/direct.py'
@@ -73,10 +77,13 @@ jobs:
           python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-private-cpu.json
           python benchmarks/gpt_steady.py --check benchmarks/gpt-direct-warm-cpu.json
           python benchmarks/check_gpt_long.py benchmarks/gpt-long-cpu.json
+          python benchmarks/check_compete.py benchmarks/gpt-compete-cpu.json
           python benchmarks/gpt_context.py --check benchmarks/gpt-context-cpu.json
       - name: Preview example files using only the tokenizer
         run: |
           python -I -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir "$RUNNER_TEMP/gpt2" --plan-only --download
+          python -I -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir "$RUNNER_TEMP/gpt2" --plan-only --method prefix --length 80 --batch-size 2 --max-steps 1 > prefix-plan.json
+          python -c 'import json; p=json.load(open("prefix-plan.json")); assert p["targets"] == p["adaptive_ordered_positions"] == 160 and p["ordered_positions"] == 81'
           test ! -e "$RUNNER_TEMP/gpt2/model.safetensors"
       - name: Run paired full-parameter GPT-2 updates
         shell: bash
@@ -145,3 +152,33 @@ jobs:
           if [[ "$LONG_RUN" == "true" ]]; then options=(); fi
           python benchmarks/gpt_long.py --model-dir "$RUNNER_TEMP/gpt2" "${options[@]}" > live-long.json
           python benchmarks/check_gpt_long.py live-long.json "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  optimizers:
+    name: GPT-2 CPU comparison with LOMO and Optimi
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install CPU PyTorch, GPT-2 and the two pinned optimizer wheels
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install '.[gpt2]'
+          python -m pip install --require-hashes --only-binary=:all: --no-deps -r benchmarks/competitors.txt
+      - name: Compare all methods in both orders and verify numerical agreement
+        shell: bash
+        run: |
+          python -I benchmarks/gpt_compete.py --model-dir "$RUNNER_TEMP/gpt2" --download > live-optimizers.json
+          python benchmarks/check_compete.py live-optimizers.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::group::Raw CPU trials"
+          cat live-optimizers.json
+          echo "::endgroup::"

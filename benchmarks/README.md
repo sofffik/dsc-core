@@ -14,6 +14,10 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.9.0 shared prefixes and CPU optimizers
+
+The [comparison and reproduction guide](COMPETITION.md) covers two input patterns, an optimizer comparison with OpenLMLab LOMO and Optimi, and a full-epoch scan of the same 51 verified snapshots. Check the recorded training results with `python benchmarks/check_compete.py benchmarks/gpt-compete-cpu.json`. This check only needs Python.
+
 ## Version 0.8.1 input lengths
 
 Read the [recorded context measurements](gpt-context-cpu.json) using the first command. The rest repeat the run on Linux with the GPT-2 extra installed and a verified checkpoint in `../gpt2-local`. The next section includes the installation and download commands.

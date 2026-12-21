@@ -1,0 +1,137 @@
+{
+  "batch_size": 8,
+  "lookahead": 8,
+  "tokenizer_sha256": "8414cab924d8b9b33013f0d221c5862f365ee9be39c5c2bfae8a5a9e970478a6",
+  "history": {
+    "groups": 6,
+    "files": 51,
+    "counts": [
+      {
+        "length": 16,
+        "targets": 1040901,
+        "adaptive": {
+          "ordered": 762438,
+          "auto": 720550
+        },
+        "prefix": {
+          "ordered": 745176,
+          "auto": 685268
+        }
+      },
+      {
+        "length": 64,
+        "targets": 1040901,
+        "adaptive": {
+          "ordered": 775026,
+          "auto": 750258
+        },
+        "prefix": {
+          "ordered": 771156,
+          "auto": 741013
+        }
+      },
+      {
+        "length": 128,
+        "targets": 1040901,
+        "adaptive": {
+          "ordered": 777571,
+          "auto": 755939
+        },
+        "prefix": {
+          "ordered": 774041,
+          "auto": 749799
+        }
+      },
+      {
+        "length": 256,
+        "targets": 1040901,
+        "adaptive": {
+          "ordered": 780643,
+          "auto": 759907
+        },
+        "prefix": {
+          "ordered": 779033,
+          "auto": 758572
+        }
+      },
+      {
+        "length": 512,
+        "targets": 1040901,
+        "adaptive": {
+          "ordered": 786531,
+          "auto": 763491
+        },
+        "prefix": {
+          "ordered": 786531,
+          "auto": 763491
+        }
+      }
+    ]
+  },
+  "varied": {
+    "groups": 1,
+    "files": 4,
+    "counts": [
+      {
+        "length": 16,
+        "targets": 13802,
+        "adaptive": {
+          "ordered": 13786,
+          "auto": 13706
+        },
+        "prefix": {
+          "ordered": 13645,
+          "auto": 12776
+        }
+      },
+      {
+        "length": 64,
+        "targets": 13802,
+        "adaptive": {
+          "ordered": 13802,
+          "auto": 13802
+        },
+        "prefix": {
+          "ordered": 13802,
+          "auto": 13731
+        }
+      },
+      {
+        "length": 128,
+        "targets": 13802,
+        "adaptive": {
+          "ordered": 13802,
+          "auto": 13802
+        },
+        "prefix": {
+          "ordered": 13802,
+          "auto": 13802
+        }
+      },
+      {
+        "length": 256,
+        "targets": 13802,
+        "adaptive": {
+          "ordered": 13802,
+          "auto": 13802
+        },
+        "prefix": {
+          "ordered": 13802,
+          "auto": 13802
+        }
+      },
+      {
+        "length": 512,
+        "targets": 13802,
+        "adaptive": {
+          "ordered": 13802,
+          "auto": 13802
+        },
+        "prefix": {
+          "ordered": 13802,
+          "auto": 13802
+        }
+      }
+    ]
+  }
+}

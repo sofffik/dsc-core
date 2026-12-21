@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dsc-core"
-version = "0.8.1"
-description = "Reuse local predictions and group exact training inputs for byte models and GPT-2"
+version = "0.9.0"
+description = "Reuse local predictions and share repeated training prefixes on CPU GPT-2"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]

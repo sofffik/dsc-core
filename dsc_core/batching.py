@@ -21,9 +21,21 @@ def _keys(batch):
     return inputs.view(f"V{inputs.shape[1] * inputs.itemsize}").reshape(-1).tolist()
 
 
-def encoded_rows(batch, method="adaptive"):
-    """Count the encodings causal_loss would compute for this CPU long batch."""
-    return _cost(len(batch), len(set(_keys(batch))), method)
+def encoding_counts(batch, method="adaptive", limit=1024):
+    """Preview logical rows and physical positions without running a model."""
+    if method == "prefix":
+        from .prefix import plan
+        tree = plan(batch[:, :-1], limit)
+        if tree is not None:
+            return tree.leaves, len(tree.ids)
+        method = "adaptive"
+    rows = _cost(len(batch), len(set(_keys(batch))), method)
+    return rows, rows * (batch.shape[1] - 1)
+
+
+def encoded_rows(batch, method="adaptive", limit=1024):
+    """Count logical input rows, including the leaves of a prefix tree."""
+    return encoding_counts(batch, method, limit)[0]
 
 
 def _pack(groups, width):
@@ -92,7 +104,28 @@ def _plan(block, method):
     return rows.index_select(0, torch.tensor(order, device="cpu")).split(width)
 
 
-def plan_batches(batches, *, batching="ordered", lookahead=8, method="adaptive"):
+def _plan_prefix(block, limit):
+    """Compare current order, whole-row packing and adjacent shared prefixes."""
+    from .prefix import MAX_INPUTS
+    width = len(block[0])
+    if len(block) == 1 or width == 1:
+        return block
+    if width * (block[0].shape[1] - 1) > MAX_INPUTS:
+        return _plan(block, "adaptive")
+
+    def cost(batches):
+        return sum(encoding_counts(b, "prefix", limit)[1] for b in batches)
+
+    # Rows that share an input prefix are adjacent in lexicographic order.
+    # Sorting excludes the final label, and moves it with its own example.
+    rows = torch.cat(block)
+    inputs = rows[:, :-1].tolist()
+    order = sorted(range(len(rows)), key=inputs.__getitem__)
+    sorted_batches = rows.index_select(0, torch.tensor(order, device="cpu")).split(width)
+    return min((block, _plan(block, "adaptive"), sorted_batches), key=cost)
+
+
+def plan_batches(batches, *, batching="ordered", lookahead=8, method="adaptive", limit=1024):
     """Yield batches from one epoch. Auto changes the order of SGD examples.
 
     Only consider adjacent batches of identical shape. Keep the original order
@@ -102,11 +135,14 @@ def plan_batches(batches, *, batching="ordered", lookahead=8, method="adaptive")
         raise ValueError("lookahead must be a positive integer")
     if batching not in ("ordered", "auto"):
         raise ValueError("unknown batching mode")
-    if method not in ("baseline", "adaptive", "grouped"):
+    if method not in ("baseline", "adaptive", "grouped", "prefix"):
         raise ValueError("unknown method")
     if batching == "ordered" or method == "baseline" or lookahead == 1:
         yield from batches
         return
     for _, run in groupby(batches, key=lambda b: b.shape):
         while block := list(islice(run, lookahead)):
-            yield from _plan(block, method)
+            if method == "prefix":
+                yield from _plan_prefix(block, limit)
+            else:
+                yield from _plan(block, method)

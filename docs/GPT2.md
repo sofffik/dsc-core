@@ -4,6 +4,38 @@ Suppose an update contains eight short passages from related files. If four pass
 
 This optional adapter works with the existing [pretrained GPT-2 small checkpoint](https://huggingface.co/openai-community/gpt2/tree/607a30d783dfa663caf39e06633721c8d4cfcd7e). It uses all 124,439,808 trainable parameters. The byte model and the GPT-2 adapter have different training objectives. GPT-2 predicts the next token at every position, so the adapter keeps all position outputs.
 
+## Shared prefixes on CPU
+
+If several examples start the same way, GPT-2 makes the same predictions until their inputs diverge. Version 0.9.0 can evaluate that shared start once per batch. Each original target still contributes to the loss. This includes multiple valid next tokens at the same branch point. The change affects training. It does not cache answers across requests.
+
+### Try the two example files
+
+Install the GPT-2 extra from the project root. The first command after installation downloads only the verified tokenizer. The second also downloads the model if needed and writes a new checkpoint.
+
+```sh
+python -m pip install ".[gpt2]"
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --method prefix --length 80 --batch-size 2 --max-steps 1 --plan-only
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --method prefix --length 80 --batch-size 2 --max-steps 1 --threads 4 --update auto --private-weights -o ../prefix-example
+```
+
+The first 80 inputs in each file share 79 tokens. At the first difference, each branch needs one more position. Expect 81 encoded positions for 160 training targets. Both rows remain distinct. This short example demonstrates the count. Use more steps for timing.
+
+| Question | Field to read |
+| --- | --- |
+| Would prefix sharing help in my current order? | Compare `ordered_positions` with `adaptive_ordered_positions` in the prefix preview. Equal counts mean the simpler default has the same coverage. |
+| Would changing batch order help? | Compare `auto_positions` with `ordered_positions`. Compare `adaptive_auto_positions` for the previous method on its own schedule. |
+| How much work reached the model? | Training reports `encoded_positions` and the fraction `positions_avoided` relative to `targets`. In a tree, `encoded` counts distinct complete paths, so row counts alone miss partial reuse. |
+| Was training faster? | Compare `train_s`, `tokens_per_s` and `peak_rss_bytes` at identical settings. Check loss on separate files. A dense attention mask can cost more than the saved work. |
+
+### What runs inside a step
+
+The model reads one input per tree node. A node is identified by its parent and token ID. Each node sees itself and its ancestors through a four-dimensional additive attention mask. Position IDs follow the original depth. Matching suffixes after different starts stay separate. The loss indexes each original next token at its own node, adds up all contributions and divides by the original target count. This is full next-token supervision including the prompt. Floating-point summation order can change.
+
+- Use stock GPT-2 on CPU, float32 or float64, eager or SDPA attention, with dropout, checkpointing and autocast disabled. The trainer selects evaluation mode and keeps autograd active. The optional prefix path accepts direct SGD, standard SGD, in-backward SGD and standard AdamW. The timed optimizer comparison uses plain SGD throughout.
+- Each batch must have at most 4,096 input positions for tree planning. The tree must fit both the model context and a 1,024-node cap. The trainer uses the tree only if it saves at least one eighth of the positions left by whole-row adaptive grouping. Otherwise it uses that ordinary adaptive path. These limits bound planning and mask size. They cannot guarantee a speedup.
+- With `--batching auto`, the planner compares the original order, packing equal inputs together and sorting by input tokens to bring shared starts together. It moves entire examples only for a strict reduction in encoded positions. This may change the SGD trajectory. Use the default ordered batches for comparisons against a reference.
+- The [CPU comparison](../benchmarks/COMPETITION.md) includes real files, a controlled branch workload and independent optimizers. Prefix reuse has prior work in [DPO prefix sharing](https://arxiv.org/abs/2410.20305) and [Tree Training](https://arxiv.org/abs/2511.00413). This implementation targets short, unpadded GPT-2 batches and uses a dense mask.
+
 ## Choose an update and optimizer
 
 Version 0.8.0 adds automatic update selection and an optional AdamW optimizer. A local CPU can run both examples below. Start at the repository root. Use a new output directory for every fit.
@@ -226,7 +258,7 @@ The preview downloads only the verified tokenizer (about 1.3 MiB). It writes no 
 | `auto_encoded` | Rows encoded after the planner also considers rearranging nearby examples |
 | `extra_rows_avoided` | Additional rows saved by changing batch order |
 | `extra_fraction` | Additional rows saved divided by `ordered_encoded` |
-| `suggested_batching` | Suggests trying `auto` when it would save at least 1% of ordered encodings. This is a heuristic for the preview only. |
+| `suggested_batching` | Suggests trying `auto` when it would save at least 1% of ordered rows, or positions for `prefix`. This is a heuristic for the preview only. |
 
 To train the same example, replace `--plan-only` with `--batching auto -o ../tuned-auto`. Keep `--download` for the first training run to fetch the remaining weights. Leave out `--download` when using your own local checkpoint.
 
@@ -234,7 +266,7 @@ To train the same example, replace `--plan-only` with `--batching auto -o ../tun
 
 - `--batching ordered` is the default. Choose it for reproducible order, curricula or workflows that depend on the previous SGD trajectory. `--method baseline` always keeps the original order.
 - `--batching auto --lookahead 8` considers at most eight consecutive batches of exactly the same shape at a time. It compares all input token IDs, excluding only the last label. A fragment that moves by whole chunks can still match. An insertion that changes the chunk boundaries can prevent matching.
-- For each block it tries grouping in first-seen order and packing larger groups first with single examples filling spare space. It changes order only when the selected method would encode fewer rows across the whole block. Ties preserve the original order. A lookahead of one disables rearrangement. Larger windows use more memory and can move examples farther.
+- For each block it tries grouping in first-seen order and packing larger groups first with single examples filling spare space. It changes order only when the method would encode fewer rows across the block. Prefix mode uses encoded positions instead and also tries sorting by input tokens. Ties preserve the original order. A lookahead of one disables rearrangement. Larger windows use more memory and can move examples farther.
 - The step limit applies before planning. The planner never moves examples across epochs or changes the number of updates. The file reader keeps all tokenized files in memory. The extra planning buffer is bounded by the lookahead.
 - Changing which examples share an SGD update can change the final weights. Use a separate validation file and compare quality before adopting this setting. The planner can save model work while taking extra CPU time itself.
 
@@ -322,7 +354,8 @@ print(loss.item(), encoded)  # two distinct inputs, four original examples
 - Pass unpadded fixed-length token IDs as a CPU `torch.long` tensor shaped `[batch, length + 1]`. Positions restart per row. The model must return logits at every position. There are no masked targets, additional prompts, cached states or per-row weights in this interface.
 - Inputs include every token except the final one. Equal input rows share the first `length - 1` targets. Their last targets can differ. The grouped loss now looks up one log probability per original target, including each actual final label. It averages over the original number of predicted tokens. Gradients for repeated targets accumulate in at least float32.
 - `baseline` encodes each row. `grouped` always checks and groups equal inputs. `adaptive` groups only if at least one eighth of the rows can be skipped. The implementation compares full integer token sequences. It never carries activations across updates.
-- The adapter assumes a single device and unmodified causal attention. Do not apply the byte model's local edit cache to GPT-2, where earlier tokens in the input can affect every later prediction.
+- `prefix` reuses matching starts on CPU GPT-2 with the causal mask described [above](#shared-prefixes-on-cpu). Use `causal_loss_stats(model, tokens, 'prefix')` from `dsc_core.causal` to get the loss, logical row count and encoded position count.
+- The adapter assumes a single device and causal attention. Do not apply the byte model's local edit cache to GPT-2, where earlier tokens in the input can affect every later prediction.
 
 ## Low repetition in 0.4.0
 

@@ -19,6 +19,12 @@ Suppose you maintain a program and have several revisions of its source files. B
 
 Pass related versions together. Check `extra_rows_avoided` to see how many more inputs could be shared by rearranging batches. A zero means the current order already does as well as the planner on those files. Keep the default order in that case. If you try automatic grouping, compare validation loss on a different file because changing the order can affect the trained model. Repeated files still carry their full weight in training.
 
+## Different endings to the same prompt
+
+Suppose eight training files contain the same instructions followed by different code examples. Their complete inputs can all be different. With [`--method prefix`](GPT2.md#shared-prefixes-on-cpu), GPT-2 can process the instructions once within a batch and then follow each ending independently. Every copy of the instructions and every ending still count in the training loss. This works when the shared text starts at the same token boundary in each chunk. It does not train on answers alone or rank one answer above another.
+
+Start with `--method prefix --plan-only`. If `ordered_positions` is close to `adaptive_ordered_positions`, keep the default method. If it is substantially lower, time both on your own CPU. Version histories may already benefit from grouping identical chunks, leaving only a small additional opportunity. See the [full-file counts and optimizer timings](../benchmarks/COMPETITION.md).
+
 ## Fine-tuning when every passage is different
 
 Suppose you have one copy of each help article or source file. There may be little for the batch planner to share. With [GPT-2 on CPU](GPT2.md#choose-an-update-and-optimizer), try `--update auto`. When the temporary inputs and gradients are small, the trainer can use them to update large weight matrices directly. It avoids making a separate full-size table of changes for each matrix. When the temporary data would be large, it can instead update one parameter at a time.

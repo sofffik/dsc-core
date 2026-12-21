@@ -9,8 +9,8 @@ from time import perf_counter
 
 import torch
 
-from .batching import encoded_rows, plan_batches
-from .causal import causal_loss
+from .batching import encoding_counts, plan_batches
+from .causal import causal_loss_stats
 from .gpt_checkpoint import checkpoint
 from .sgd import resolve_weight_decay, select_update, training_step
 
@@ -51,7 +51,7 @@ def chunk_batches(sequences, batch_size, length):
             yield torch.tensor(bucket, dtype=torch.long)
 
 
-def _schedule(sequences, batch_size, length, epochs, max_steps, method, batching, lookahead):
+def _schedule(sequences, batch_size, length, epochs, max_steps, method, batching, lookahead, limit):
     """Select the original prefix first. Never reorder across epoch boundaries."""
     positive(epochs, "epochs")
     if max_steps is not None:
@@ -59,7 +59,8 @@ def _schedule(sequences, batch_size, length, epochs, max_steps, method, batching
     remaining = max_steps
     for _ in range(epochs):
         original = islice(chunk_batches(sequences, batch_size, length), remaining)
-        for batch in plan_batches(original, batching=batching, lookahead=lookahead, method=method):
+        for batch in plan_batches(original, batching=batching, lookahead=lookahead,
+                                  method=method, limit=limit):
             yield batch
             if remaining is not None:
                 remaining -= 1
@@ -68,27 +69,42 @@ def _schedule(sequences, batch_size, length, epochs, max_steps, method, batching
 
 
 def preview(sequences, *, batch_size, length, epochs=1, max_steps=None,
-            method="adaptive", lookahead=8):
+            method="adaptive", lookahead=8, limit=1024):
     """Compare exact encoding counts without loading weights or fitting a model."""
     sequences = list(sequences)
     steps = rows = targets = ordered = auto = 0
+    ordered_positions = auto_positions = 0
     for mode in ("ordered", "auto"):
         for batch in _schedule(sequences, batch_size, length, epochs, max_steps,
-                               method, mode, lookahead):
-            count = encoded_rows(batch, method)
+                               method, mode, lookahead, limit):
+            count, positions = encoding_counts(batch, method, limit)
             if mode == "ordered":
                 steps += 1
                 rows += len(batch)
                 targets += len(batch) * (batch.size(1) - 1)
                 ordered += count
+                ordered_positions += positions
             else:
                 auto += count
+                auto_positions += positions
     # A small difference in row count need not pay for planning. This 1%
     # heuristic affects the advice only. Explicit auto always tries packing.
     extra = ordered - auto
-    return dict(steps=steps, rows=rows, targets=targets, ordered_encoded=ordered,
-                auto_encoded=auto, extra_rows_avoided=extra, extra_fraction=extra / ordered,
-                suggested_batching="auto" if 100 * extra >= ordered else "ordered")
+    saved = ordered_positions - auto_positions
+    recommend = 100 * saved >= ordered_positions if method == "prefix" else 100 * extra >= ordered
+    counts = dict(steps=steps, rows=rows, targets=targets, ordered_encoded=ordered,
+                  ordered_positions=ordered_positions, auto_positions=auto_positions,
+                  extra_positions_avoided=saved, auto_encoded=auto,
+                  extra_rows_avoided=extra, extra_fraction=extra / ordered,
+                  suggested_batching="auto" if recommend else "ordered")
+    if method == "prefix":
+        # Use each method's own schedule for the comparison. This also
+        # separates savings from complete duplicates and partial matches.
+        reference = preview(sequences, batch_size=batch_size, length=length, epochs=epochs,
+                            max_steps=max_steps, method="adaptive", lookahead=lookahead, limit=limit)
+        counts.update(adaptive_ordered_positions=reference["ordered_positions"],
+                      adaptive_auto_positions=reference["auto_positions"])
+    return counts
 
 
 def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
@@ -97,22 +113,23 @@ def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
     """Train in place. Only automatic batching can change the order of examples."""
     if not math.isfinite(lr) or lr <= 0:
         raise ValueError("lr must be finite and positive")
-    if method not in ("adaptive", "baseline", "grouped"):
+    if method not in ("adaptive", "baseline", "grouped", "prefix"):
         raise ValueError("unknown method")
     positive(length, "length")
     positive(batch_size, "batch_size")
-    if length > getattr(getattr(model, "config", None), "n_positions", math.inf):
+    limit = getattr(getattr(model, "config", None), "n_positions", math.inf)
+    if length > limit:
         raise ValueError("context exceeds the model position limit")
     sequences = list(sequences)
     decay = resolve_weight_decay(optimizer, weight_decay)
     model.eval()
     choice = select_update(model, update, optimizer, batch_size, length)
-    steps = targets = rows = encoded = 0
+    steps = targets = rows = encoded = encoded_positions = 0
     total = 0.0
     with training_step(model, lr, choice["update"], optimizer, decay) as step:
         for tokens in _schedule(sequences, batch_size, length, epochs, max_steps,
-                                method, batching, lookahead):
-            loss, count = causal_loss(model, tokens, method)
+                                method, batching, lookahead, limit):
+            loss, count, positions = causal_loss_stats(model, tokens, method)
             value = loss.detach().item()
             if not math.isfinite(value):
                 raise ArithmeticError("non-finite training loss")
@@ -120,12 +137,14 @@ def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
             del loss
             steps += 1
             encoded += count
+            encoded_positions += positions
             rows += len(tokens)
             weight = len(tokens) * (tokens.shape[1] - 1)
             total += value * weight
             targets += weight
     return dict(choice, optimizer=optimizer, weight_decay=decay,
                 steps=steps, targets=targets, rows=rows, encoded=encoded,
+                encoded_positions=encoded_positions, positions_avoided=1 - encoded_positions / targets,
                 mean_nll=total / targets, rows_avoided=1 - encoded / rows)
 
 
@@ -137,6 +156,7 @@ def train_files(args):
     lookahead = getattr(args, "lookahead", 8)
     batching = getattr(args, "batching", "ordered")
     update = getattr(args, "update", "standard")
+    method = getattr(args, "method", "adaptive")
     optimizer = getattr(args, "optimizer", "sgd")
     decay = resolve_weight_decay(optimizer, getattr(args, "weight_decay", None))
     if optimizer == "adamw" and update not in ("standard", "auto"):
@@ -146,6 +166,8 @@ def train_files(args):
         raise ValueError("choose either --plan-only or --output")
     if not plan_only and (args.output.exists() or args.output.is_symlink()):
         raise FileExistsError(f"choose a new output directory: {args.output}")
+    if method == "prefix" and getattr(args, "device", "cpu") != "cpu":
+        raise ValueError("prefix requires --device cpu")
     if update == "direct" and not plan_only and args.device != "cpu":
         raise ValueError("direct updates require --device cpu")
     if private_weights and (plan_only or args.device != "cpu"):
@@ -177,10 +199,10 @@ def train_files(args):
     sequences = [tokenizer.encode(path.read_text(encoding="utf-8"), add_special_tokens=False,
                                   verbose=False) for path in args.files]
     options = dict(batch_size=args.batch_size, length=args.length, epochs=args.epochs,
-                   method=args.method, max_steps=args.max_steps, lookahead=lookahead)
+                   method=method, max_steps=args.max_steps, lookahead=lookahead)
     if plan_only:
-        return dict(preview(sequences, **options), plan_only=True, files=len(args.files),
-                    method=args.method, lookahead=lookahead)
+        return dict(preview(sequences, limit=limit, **options), plan_only=True, files=len(args.files),
+                    method=method, lookahead=lookahead)
     from transformers import GPT2LMHeadModel
 
     model = GPT2LMHeadModel.from_pretrained(
@@ -208,7 +230,7 @@ def train_files(args):
     result.update(train_s=elapsed, tokens_per_s=result["targets"] / elapsed,
                   peak_rss_bytes=rss,
                   peak_cuda_bytes=torch.cuda.max_memory_allocated() if args.device == "cuda" else None,
-                  private_weights=private_weights, method=args.method, device=args.device,
+                  private_weights=private_weights, method=method, device=args.device,
                   batching=batching, lookahead=lookahead,
                   output=str(args.output), files=len(args.files))
     with torch.no_grad():
@@ -242,7 +264,8 @@ def main(argv=None):
                    help="auto selects a compatible update based on projected matrix storage")
     p.add_argument("--private-weights", action="store_true",
                    help="copy CPU weights once to reduce first-write overhead, using extra peak RAM")
-    p.add_argument("--method", choices=("baseline", "adaptive", "grouped"), default="adaptive")
+    p.add_argument("--method", choices=("baseline", "adaptive", "grouped", "prefix"),
+                   default="adaptive", help="prefix can reuse partial inputs on CPU GPT-2")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--length", type=int, default=16)
