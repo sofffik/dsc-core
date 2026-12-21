@@ -1,4 +1,4 @@
-# DSC Core 0.2.1
+# DSC Core 0.2.2
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
@@ -10,7 +10,7 @@ This standalone Python project includes a small neural network, a command-line i
 
 ## Ready to run
 
-[English PDF guide](docs/DSC-Core-0.2-Guide.pdf) · [Installable wheel and both trained models](release/README.md) · [Compare training speeds in Colab](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Speed.ipynb)
+[English PDF guide](docs/DSC-Core-0.2-Guide.pdf) · [Installable wheel and both trained models](release/README.md) · [Compare eight training methods in Colab](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Controls.ipynb)
 
 Run the two included checkpoints on an example edit without training. The [release instructions](release/README.md) include file verification and the training commands.
 
@@ -73,7 +73,9 @@ On four real revisions of a C file, **36 steps took 19–20% less CPU time** tha
 
 These short runs measure time per fixed amount of training. They do not establish how quickly the model reaches a given quality. [Raw CPU measurements](benchmarks/speed-cpu.json) include the original baseline and a version without duplicate detection.
 
-**When does grouping help on a GPU?** In a reported [Tesla T4 experiment with 0.2.0](docs/PYTORCH.md#tesla-t4-results-for-020), grouping saved 25–27% of training time for batches of 256 and 1024 examples sampled at shared offsets. Random positions showed no consistent benefit. This measured `auto` against `baseline`. GPU speed for the new `fast-auto` method still needs measurement. In the [speed notebook](examples/DSC-Core-Speed.ipynb), select a GPU runtime, run all cells and check `fast-auto_vs_auto`. A verified ratio above 1 favours the new method.
+**When does grouping help on a GPU?** In a reported [Tesla T4 comparison with 0.2.1](docs/PYTORCH.md#tesla-t4-results-for-021), `fast-auto` cut time by 41–42% versus the full baseline with shared offsets and batches of 256 or 1024. Compared with the same fast path without grouping, the savings were 27–30%. On random positions at those sizes, the faster execution path saved 16–19% against the baseline and grouping skipped zero rows.
+
+**What if few examples repeat?** Version 0.2.2 adds optional `--method adaptive` and `--method direct` to the PyTorch trainer. Both avoid projecting unused queries in the final block. Adaptive can rule out batches below the grouping threshold without sorting full windows. [Eight training methods](benchmarks/CONTROLS.md) compare the changes against a separate PyTorch implementation, including an optimized final-query control. The 0.2.2 results are CPU measurements. On random C data, adaptive took 1.9% less time than fast-auto and 5.6% more than the optimized PyTorch final-query control. With shared offsets, adaptive took 27.8% less time than that control and 2.3% less than PyTorch with exact grouping. The last comparison was close, with 5 wins in 8 pairs. [Run the GPU comparison](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Controls.ipynb) to test your own device.
 
 See [how to choose a method](docs/TRAINING.md) and [the paired CPU trials](benchmarks/README.md) for other cases, quality checks and limits.
 

@@ -1,0 +1,2231 @@
+{
+  "torch": "2.16.0+cpu",
+  "numpy": "2.3.5",
+  "device": "cpu",
+  "gpu": null,
+  "threads": 1,
+  "input": "pinned C revisions",
+  "batch_size": 64,
+  "steps": 10,
+  "repeats": 8,
+  "tolerance": 0.001,
+  "validation_targets": 512,
+  "parameters": 1434304,
+  "workloads": {
+    "random": {
+      "trials": [
+        {
+          "seed": 71,
+          "order": [
+            "torch-loop",
+            "torch-foreach",
+            "adaptive",
+            "torch-fused",
+            "direct",
+            "torch-last",
+            "fast-auto",
+            "torch-unique"
+          ],
+          "duplicates": 40,
+          "avoidable": 0,
+          "results": {
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.105562210083008,
+              "seconds": 1.3026094369997736,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.565018627268728
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.105562210083008,
+              "seconds": 1.3940096400001494,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.565018627268728
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.105562210083008,
+              "seconds": 1.1311435440002242,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.565018632158171
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.105562210083008,
+              "seconds": 1.3317253109999,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.565018631517887
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.105562210083008,
+              "seconds": 0.9188383300006535,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.565018632158171
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.105562210083008,
+              "seconds": 0.9638502460002201,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.565018628141843
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.105562210083008,
+              "seconds": 1.2217744699992181,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.565018589026295
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.105562210083008,
+              "seconds": 1.123994726998717,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.565018628141843
+            }
+          }
+        },
+        {
+          "seed": 72,
+          "order": [
+            "torch-unique",
+            "fast-auto",
+            "torch-last",
+            "direct",
+            "torch-fused",
+            "adaptive",
+            "torch-foreach",
+            "torch-loop"
+          ],
+          "duplicates": 39,
+          "avoidable": 0,
+          "results": {
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.539914131164551,
+              "seconds": 0.9283689710009639,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.67280328203924
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.539913654327393,
+              "seconds": 0.9998514169983537,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.672803286230192
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.539914131164551,
+              "seconds": 0.9449621029998525,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.67280328203924
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.539913654327393,
+              "seconds": 1.0792272279995814,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.672803276509512
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.539913177490234,
+              "seconds": 1.4493727130011393,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.672803292807657
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.539913654327393,
+              "seconds": 0.9618451810001716,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.672803276509512
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.539913177490234,
+              "seconds": 1.3476160339996568,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.672803278954234
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.539913177490234,
+              "seconds": 1.376799560001018,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.672803278954234
+            }
+          }
+        },
+        {
+          "seed": 73,
+          "order": [
+            "torch-foreach",
+            "torch-fused",
+            "torch-loop",
+            "torch-last",
+            "adaptive",
+            "torch-unique",
+            "direct",
+            "fast-auto"
+          ],
+          "duplicates": 34,
+          "avoidable": 0,
+          "results": {
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.3321468830108643,
+              "seconds": 1.354184243000418,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.54511348286178
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.3321468830108643,
+              "seconds": 1.4496227050003654,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.545113471569493
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.3321468830108643,
+              "seconds": 1.438674818000436,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.54511348286178
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.3321468830108643,
+              "seconds": 0.9419690890008496,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.545113486237824
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.3321468830108643,
+              "seconds": 1.0147977080014243,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.545113466097973
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.3321468830108643,
+              "seconds": 1.1011918490003154,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.545113486237824
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.3321468830108643,
+              "seconds": 1.163699540999005,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.545113466097973
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.3321468830108643,
+              "seconds": 0.9100673339999048,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.545113473548554
+            }
+          }
+        },
+        {
+          "seed": 74,
+          "order": [
+            "fast-auto",
+            "direct",
+            "torch-unique",
+            "adaptive",
+            "torch-last",
+            "torch-loop",
+            "torch-fused",
+            "torch-foreach"
+          ],
+          "duplicates": 26,
+          "avoidable": 0,
+          "results": {
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.708690881729126,
+              "seconds": 1.0484892650001711,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.611560328863561
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.708690881729126,
+              "seconds": 1.0016203289997065,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6115603322396055
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.708690881729126,
+              "seconds": 1.0521403580005426,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.611560332821682
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.708690881729126,
+              "seconds": 0.9451746430004277,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6115603322396055
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.708690881729126,
+              "seconds": 0.928596401001414,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.611560332821682
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.708690881729126,
+              "seconds": 1.2703231890009192,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.611560369376093
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.708690881729126,
+              "seconds": 1.451899281999431,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.611560337245464
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.708690881729126,
+              "seconds": 1.3452633329998207,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.611560369376093
+            }
+          }
+        },
+        {
+          "seed": 75,
+          "order": [
+            "torch-fused",
+            "torch-last",
+            "torch-foreach",
+            "torch-unique",
+            "torch-loop",
+            "fast-auto",
+            "adaptive",
+            "direct"
+          ],
+          "duplicates": 30,
+          "avoidable": 0,
+          "results": {
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9342637062072754,
+              "seconds": 1.5363196100006462,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.598451344645582
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9342639446258545,
+              "seconds": 1.0597720659989136,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.598451328929514
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9342637062072754,
+              "seconds": 1.319597502999386,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.598451367462985
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9342639446258545,
+              "seconds": 0.9531694990000688,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.598451328929514
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9342637062072754,
+              "seconds": 1.44298935200095,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.598451367462985
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9342639446258545,
+              "seconds": 1.1329496149992337,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.598451348836534
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9342637062072754,
+              "seconds": 1.044955340999877,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.598451336263679
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9342637062072754,
+              "seconds": 0.9020445229998586,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.598451336263679
+            }
+          }
+        },
+        {
+          "seed": 76,
+          "order": [
+            "direct",
+            "adaptive",
+            "fast-auto",
+            "torch-loop",
+            "torch-unique",
+            "torch-foreach",
+            "torch-last",
+            "torch-fused"
+          ],
+          "duplicates": 19,
+          "avoidable": 0,
+          "results": {
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.519745826721191,
+              "seconds": 0.9729922709993843,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.622180328937247
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.519745826721191,
+              "seconds": 1.0537463839991688,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.622180328937247
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.519745826721191,
+              "seconds": 1.0261961469987,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.622180363279767
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.519745826721191,
+              "seconds": 1.3331460359986522,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.622180342325009
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.519745826721191,
+              "seconds": 0.9806401100013318,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6221803344087675
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.519745826721191,
+              "seconds": 1.4589688799987925,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.622180342325009
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.519745826721191,
+              "seconds": 0.9637502650002716,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6221803344087675
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.519745826721191,
+              "seconds": 1.4296832170002745,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.622180341510102
+            }
+          }
+        },
+        {
+          "seed": 77,
+          "order": [
+            "torch-last",
+            "torch-unique",
+            "torch-fused",
+            "fast-auto",
+            "torch-foreach",
+            "direct",
+            "torch-loop",
+            "adaptive"
+          ],
+          "duplicates": 23,
+          "avoidable": 0,
+          "results": {
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9695427417755127,
+              "seconds": 1.0467775349989097,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.46192241035169
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9695427417755127,
+              "seconds": 1.1463362850008707,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.46192241035169
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.969542980194092,
+              "seconds": 1.4933893480010738,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.461922416172456
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.969542980194092,
+              "seconds": 1.0823177929996746,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.461922406451777
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.969543218612671,
+              "seconds": 1.4397577540003113,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.4619224385824054
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9695427417755127,
+              "seconds": 1.1539860849989054,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.4619224042398855
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.969543218612671,
+              "seconds": 1.3939613520014973,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.4619224385824054
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9695427417755127,
+              "seconds": 0.9665824419989804,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.4619224042398855
+            }
+          }
+        },
+        {
+          "seed": 78,
+          "order": [
+            "adaptive",
+            "torch-loop",
+            "direct",
+            "torch-foreach",
+            "fast-auto",
+            "torch-fused",
+            "torch-unique",
+            "torch-last"
+          ],
+          "duplicates": 40,
+          "avoidable": 0,
+          "results": {
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.309938907623291,
+              "seconds": 1.0204720759993506,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.600012629874982
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.309938907623291,
+              "seconds": 1.471684672000265,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.600012648035772
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.309938907623291,
+              "seconds": 1.0592225630007306,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.600012629874982
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.309938907623291,
+              "seconds": 1.368038656999488,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.600012648035772
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.309938907623291,
+              "seconds": 0.9627892899989092,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.600012634997256
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.309938907623291,
+              "seconds": 1.250603090000368,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.600012661307119
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.309938907623291,
+              "seconds": 0.9177683739999338,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.600012662936933
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.309938907623291,
+              "seconds": 1.068613044999438,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.600012662936933
+            }
+          }
+        }
+      ],
+      "summary": {
+        "torch-loop": {
+          "median_s": 1.3853804560012577,
+          "median_validation_nll": 4.599232007749379,
+          "max_diff_vs_torch_loop": 0.0,
+          "max_diff_vs_adaptive": 3.7136487662792206e-08,
+          "median_paired_speedup_of_adaptive": 1.3993031165447882,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-foreach": {
+          "median_s": 1.361111449999953,
+          "median_validation_nll": 4.599232007749379,
+          "max_diff_vs_torch_loop": 0.0,
+          "max_diff_vs_adaptive": 3.7136487662792206e-08,
+          "median_paired_speedup_of_adaptive": 1.3625740099713761,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-fused": {
+          "median_s": 1.4494977090007524,
+          "median_validation_nll": 4.5992320029763505,
+          "max_diff_vs_torch_loop": 3.213062882423401e-08,
+          "max_diff_vs_adaptive": 3.14321368932724e-08,
+          "median_paired_speedup_of_adaptive": 1.4493547737064052,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-last": {
+          "median_s": 0.9638002555002458,
+          "median_validation_nll": 4.5992319959332235,
+          "max_diff_vs_torch_loop": 3.8533471524715424e-08,
+          "max_diff_vs_adaptive": 3.306195139884949e-08,
+          "median_paired_speedup_of_adaptive": 0.9824536631444208,
+          "adaptive_wins": 3,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-unique": {
+          "median_s": 1.0163902340009372,
+          "median_validation_nll": 4.5992319959332235,
+          "max_diff_vs_torch_loop": 3.8533471524715424e-08,
+          "max_diff_vs_adaptive": 3.306195139884949e-08,
+          "median_paired_speedup_of_adaptive": 0.979437926365891,
+          "adaptive_wins": 3,
+          "pairs": 8,
+          "verified": true
+        },
+        "fast-auto": {
+          "median_s": 1.0373427059994356,
+          "median_validation_nll": 4.599231991916895,
+          "max_diff_vs_torch_loop": 4.0512531995773315e-08,
+          "max_diff_vs_adaptive": 4.313187673687935e-08,
+          "median_paired_speedup_of_adaptive": 1.059818578322697,
+          "adaptive_wins": 5,
+          "pairs": 8,
+          "verified": true
+        },
+        "direct": {
+          "median_s": 1.0304214460002186,
+          "median_validation_nll": 4.5992319830693305,
+          "max_diff_vs_torch_loop": 3.7136487662792206e-08,
+          "max_diff_vs_adaptive": 0.0,
+          "median_paired_speedup_of_adaptive": 1.0488464734105474,
+          "adaptive_wins": 5,
+          "pairs": 8,
+          "verified": true
+        },
+        "adaptive": {
+          "median_s": 1.0176348920003875,
+          "median_validation_nll": 4.5992319830693305,
+          "max_diff_vs_torch_loop": 3.7136487662792206e-08,
+          "max_diff_vs_adaptive": 0.0,
+          "median_paired_speedup_of_adaptive": 1.0,
+          "adaptive_wins": 0,
+          "pairs": 8,
+          "verified": true
+        }
+      },
+      "targets_per_method": 5120,
+      "duplicate_fraction": 0.0490234375,
+      "avoided_fraction": 0.0,
+      "verified": true
+    },
+    "noise": {
+      "trials": [
+        {
+          "seed": 71,
+          "order": [
+            "torch-loop",
+            "torch-foreach",
+            "adaptive",
+            "torch-fused",
+            "direct",
+            "torch-last",
+            "fast-auto",
+            "torch-unique"
+          ],
+          "duplicates": 0,
+          "avoidable": 0,
+          "results": {
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.732765197753906,
+              "seconds": 1.3701154030004545,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.71188541688025
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.732765197753906,
+              "seconds": 1.3102599960002408,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.71188541688025
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.732765197753906,
+              "seconds": 0.9024534230011341,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.711885400116444
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.732765197753906,
+              "seconds": 1.2738719419994595,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.71188540617004
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.732765197753906,
+              "seconds": 1.105949969998619,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.711885400116444
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.732765197753906,
+              "seconds": 1.0173042549995444,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.71188541688025
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.732765197753906,
+              "seconds": 1.0179391479996411,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.711885409429669
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.732765197753906,
+              "seconds": 1.035635848000311,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.71188541688025
+            }
+          }
+        },
+        {
+          "seed": 72,
+          "order": [
+            "torch-unique",
+            "fast-auto",
+            "torch-last",
+            "direct",
+            "torch-fused",
+            "adaptive",
+            "torch-foreach",
+            "torch-loop"
+          ],
+          "duplicates": 0,
+          "avoidable": 0,
+          "results": {
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.799619197845459,
+              "seconds": 1.1849457719999918,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.6690719136968255
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.799619197845459,
+              "seconds": 1.2905426239994995,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.669071915559471
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.799619197845459,
+              "seconds": 1.1856638940007542,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.6690719136968255
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.799619197845459,
+              "seconds": 1.0177722009993886,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.669071910902858
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.799618721008301,
+              "seconds": 1.3313100639988988,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.669071905314922
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.799619197845459,
+              "seconds": 0.9280896509990271,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.669071910902858
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.799619197845459,
+              "seconds": 1.3037479180002265,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.6690719188191
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.799619197845459,
+              "seconds": 1.3433681380010967,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.6690719188191
+            }
+          }
+        },
+        {
+          "seed": 73,
+          "order": [
+            "torch-foreach",
+            "torch-fused",
+            "torch-loop",
+            "torch-last",
+            "adaptive",
+            "torch-unique",
+            "direct",
+            "fast-auto"
+          ],
+          "duplicates": 0,
+          "avoidable": 0,
+          "results": {
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.686881065368652,
+              "seconds": 1.4022818530011136,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.695142316631973
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.686881065368652,
+              "seconds": 1.585816184999203,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.6951423129066825
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.686881065368652,
+              "seconds": 1.320601080000415,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.695142316631973
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.686881065368652,
+              "seconds": 0.9085145099998044,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.695142322219908
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.686881065368652,
+              "seconds": 1.1211303860000044,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.6951423129066825
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.686881065368652,
+              "seconds": 0.9942712530009885,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.695142322219908
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.686881065368652,
+              "seconds": 0.8848384639986762,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.6951423129066825
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.686881065368652,
+              "seconds": 1.0156954930007487,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.695142304524779
+            }
+          }
+        },
+        {
+          "seed": 74,
+          "order": [
+            "fast-auto",
+            "direct",
+            "torch-unique",
+            "adaptive",
+            "torch-last",
+            "torch-loop",
+            "torch-fused",
+            "torch-foreach"
+          ],
+          "duplicates": 0,
+          "avoidable": 0,
+          "results": {
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.710526466369629,
+              "seconds": 1.1412203309992037,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.718499619979411
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.710526466369629,
+              "seconds": 1.1142158809998364,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.718499595765024
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.710526466369629,
+              "seconds": 0.8928801580004802,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.71849961578846
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.710526466369629,
+              "seconds": 1.0142868870007078,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.718499595765024
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.710526466369629,
+              "seconds": 1.0518274559999554,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.71849961578846
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.710526466369629,
+              "seconds": 1.3191775959985534,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.718499604612589
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.710526466369629,
+              "seconds": 1.331760648999989,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.7184996120631695
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.710526466369629,
+              "seconds": 1.2322109340002498,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.718499604612589
+            }
+          }
+        },
+        {
+          "seed": 75,
+          "order": [
+            "torch-fused",
+            "torch-last",
+            "torch-foreach",
+            "torch-unique",
+            "torch-loop",
+            "fast-auto",
+            "adaptive",
+            "direct"
+          ],
+          "duplicates": 0,
+          "avoidable": 0,
+          "results": {
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.746575832366943,
+              "seconds": 1.433981378999306,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.743451445363462
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.746575832366943,
+              "seconds": 0.9673929089985904,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.7434514462947845
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.746575832366943,
+              "seconds": 1.3007876880001277,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.74345145188272
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.746575832366943,
+              "seconds": 0.9194776759995875,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.7434514462947845
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.746575832366943,
+              "seconds": 1.4146920570001384,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.74345145188272
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.746575832366943,
+              "seconds": 1.1281629300010536,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.743451454676688
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.746575832366943,
+              "seconds": 0.9636037010004657,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.743451459333301
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.746575832366943,
+              "seconds": 0.9324451980010053,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.743451459333301
+            }
+          }
+        },
+        {
+          "seed": 76,
+          "order": [
+            "direct",
+            "adaptive",
+            "fast-auto",
+            "torch-loop",
+            "torch-unique",
+            "torch-foreach",
+            "torch-last",
+            "torch-fused"
+          ],
+          "duplicates": 0,
+          "avoidable": 0,
+          "results": {
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.655729293823242,
+              "seconds": 1.0531653279995226,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.743291291873902
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.655729293823242,
+              "seconds": 1.1564695300003223,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.743291291873902
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.655729293823242,
+              "seconds": 0.997112910999931,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.74329128023237
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.655729293823242,
+              "seconds": 1.2986810439997498,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.743291313759983
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.655729293823242,
+              "seconds": 1.1290049899998849,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.74329128023237
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.655729293823242,
+              "seconds": 1.434888095000133,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.743291313759983
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.655729293823242,
+              "seconds": 0.9898034409998218,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.74329128023237
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.655728816986084,
+              "seconds": 1.3295704080010182,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.74329132353887
+            }
+          }
+        },
+        {
+          "seed": 77,
+          "order": [
+            "torch-last",
+            "torch-unique",
+            "torch-fused",
+            "fast-auto",
+            "torch-foreach",
+            "direct",
+            "torch-loop",
+            "adaptive"
+          ],
+          "duplicates": 0,
+          "avoidable": 0,
+          "results": {
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.872310161590576,
+              "seconds": 1.0338308079990384,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.737559995613992
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.872310161590576,
+              "seconds": 1.1040806180008076,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.737559995613992
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.872310161590576,
+              "seconds": 1.4471457849995204,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.737560009583831
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.872310161590576,
+              "seconds": 1.2969261369999003,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.737560006789863
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.872310161590576,
+              "seconds": 1.3352067329997226,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.737560010515153
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.872310638427734,
+              "seconds": 1.0181593960005557,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.737560020759702
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.872310161590576,
+              "seconds": 1.5880953150008281,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.737560010515153
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.872310638427734,
+              "seconds": 1.1696508860004542,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.737560020759702
+            }
+          }
+        },
+        {
+          "seed": 78,
+          "order": [
+            "adaptive",
+            "torch-loop",
+            "direct",
+            "torch-foreach",
+            "fast-auto",
+            "torch-fused",
+            "torch-unique",
+            "torch-last"
+          ],
+          "duplicates": 0,
+          "avoidable": 0,
+          "results": {
+            "adaptive": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.802726745605469,
+              "seconds": 1.0481816179999441,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.720607583411038
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.8027262687683105,
+              "seconds": 1.3485821909998776,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.720607586670667
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.802726745605469,
+              "seconds": 0.9182997540010547,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.720607583411038
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.8027262687683105,
+              "seconds": 1.3395699459997559,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.720607586670667
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.8027262687683105,
+              "seconds": 1.1550381509987346,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.720607590395957
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.8027262687683105,
+              "seconds": 1.4768804350005666,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.720607570372522
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.802726745605469,
+              "seconds": 1.071021521000148,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.720607577357441
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 5.802726745605469,
+              "seconds": 0.9757951770006912,
+              "peak_cuda_bytes": null,
+              "validation_nll": 5.720607577357441
+            }
+          }
+        }
+      ],
+      "summary": {
+        "torch-loop": {
+          "median_s": 1.3459751645004872,
+          "median_validation_nll": 5.719553595641628,
+          "max_diff_vs_torch_loop": 0.0,
+          "max_diff_vs_adaptive": 2.1886080503463745e-08,
+          "median_paired_speedup_of_adaptive": 1.3291738430036104,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-foreach": {
+          "median_s": 1.3227333644999817,
+          "median_validation_nll": 5.719553595641628,
+          "max_diff_vs_torch_loop": 0.0,
+          "max_diff_vs_adaptive": 2.1886080503463745e-08,
+          "median_paired_speedup_of_adaptive": 1.2643845582430022,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-fused": {
+          "median_s": 1.3828710139996474,
+          "median_validation_nll": 5.719553591217846,
+          "max_diff_vs_torch_loop": 1.6298145055770874e-08,
+          "max_diff_vs_adaptive": 3.166496753692627e-08,
+          "median_paired_speedup_of_adaptive": 1.4102790920799397,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-last": {
+          "median_s": 1.003553847999683,
+          "median_validation_nll": 5.7195535965729505,
+          "max_diff_vs_torch_loop": 3.3527612686157227e-08,
+          "max_diff_vs_adaptive": 2.514570951461792e-08,
+          "median_paired_speedup_of_adaptive": 0.96743663334389,
+          "adaptive_wins": 4,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-unique": {
+          "median_s": 1.0533286845002294,
+          "median_validation_nll": 5.7195535965729505,
+          "max_diff_vs_torch_loop": 3.3527612686157227e-08,
+          "max_diff_vs_adaptive": 2.514570951461792e-08,
+          "median_paired_speedup_of_adaptive": 0.9652293415759836,
+          "adaptive_wins": 3,
+          "pairs": 8,
+          "verified": true
+        },
+        "fast-auto": {
+          "median_s": 1.1346916305001287,
+          "median_validation_nll": 5.719553605187684,
+          "max_diff_vs_torch_loop": 3.3527612686157227e-08,
+          "max_diff_vs_adaptive": 2.421438694000244e-08,
+          "median_paired_speedup_of_adaptive": 1.11698011957295,
+          "adaptive_wins": 6,
+          "pairs": 8,
+          "verified": true
+        },
+        "direct": {
+          "median_s": 1.0179657984999722,
+          "median_validation_nll": 5.719553589588031,
+          "max_diff_vs_torch_loop": 2.1886080503463745e-08,
+          "max_diff_vs_adaptive": 0.0,
+          "median_paired_speedup_of_adaptive": 0.939168696859974,
+          "adaptive_wins": 3,
+          "pairs": 8,
+          "verified": true
+        },
+        "adaptive": {
+          "median_s": 1.031234252500326,
+          "median_validation_nll": 5.719553589588031,
+          "max_diff_vs_torch_loop": 2.1886080503463745e-08,
+          "max_diff_vs_adaptive": 0.0,
+          "median_paired_speedup_of_adaptive": 1.0,
+          "adaptive_wins": 0,
+          "pairs": 8,
+          "verified": true
+        }
+      },
+      "targets_per_method": 5120,
+      "duplicate_fraction": 0.0,
+      "avoided_fraction": 0.0,
+      "verified": true
+    },
+    "aligned": {
+      "trials": [
+        {
+          "seed": 71,
+          "order": [
+            "torch-loop",
+            "torch-foreach",
+            "adaptive",
+            "torch-fused",
+            "direct",
+            "torch-last",
+            "fast-auto",
+            "torch-unique"
+          ],
+          "duplicates": 166,
+          "avoidable": 166,
+          "results": {
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9442455768585205,
+              "seconds": 1.5088688509986241,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.605028507416137
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9442455768585205,
+              "seconds": 1.5396981189987855,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.605028507416137
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 474,
+              "last_batch_nll": 3.9442460536956787,
+              "seconds": 0.72627685399857,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6050284440862015
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9442455768585205,
+              "seconds": 1.3419607239993638,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.605028506135568
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9442458152770996,
+              "seconds": 0.9860166109992861,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.605028478545137
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9442458152770996,
+              "seconds": 1.0027575690000958,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.605028495658189
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 474,
+              "last_batch_nll": 3.9442458152770996,
+              "seconds": 0.7667548610006634,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6050284542143345
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 474,
+              "last_batch_nll": 3.9442455768585205,
+              "seconds": 0.8438878289998684,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.605028446298093
+            }
+          }
+        },
+        {
+          "seed": 72,
+          "order": [
+            "torch-unique",
+            "fast-auto",
+            "torch-last",
+            "direct",
+            "torch-fused",
+            "adaptive",
+            "torch-foreach",
+            "torch-loop"
+          ],
+          "duplicates": 159,
+          "avoidable": 159,
+          "results": {
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 481,
+              "last_batch_nll": 3.952934741973877,
+              "seconds": 0.7071780530004617,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640583045082167
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 481,
+              "last_batch_nll": 3.952934741973877,
+              "seconds": 0.6901669759990909,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640583060740028
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.952935218811035,
+              "seconds": 0.9668611599990982,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640583049913403
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.952934980392456,
+              "seconds": 0.8496020789989416,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6405830373987556
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.9529342651367188,
+              "seconds": 1.2081107960002555,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640583029133268
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 481,
+              "last_batch_nll": 3.952935218811035,
+              "seconds": 0.7648785649998899,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640583032218274
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.952934741973877,
+              "seconds": 1.3747081929996057,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640583052241709
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.952934741973877,
+              "seconds": 1.328053204999378,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640583052241709
+            }
+          }
+        },
+        {
+          "seed": 73,
+          "order": [
+            "torch-foreach",
+            "torch-fused",
+            "torch-loop",
+            "torch-last",
+            "adaptive",
+            "torch-unique",
+            "direct",
+            "fast-auto"
+          ],
+          "duplicates": 174,
+          "avoidable": 174,
+          "results": {
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.5696120262145996,
+              "seconds": 1.3933980719993997,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.699452026281506
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.5696120262145996,
+              "seconds": 1.3551464499996655,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6994520632433705
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.5696120262145996,
+              "seconds": 1.4376490779995947,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.699452026281506
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.5696122646331787,
+              "seconds": 1.0667490110008657,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.699452073080465
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 466,
+              "last_batch_nll": 3.5696122646331787,
+              "seconds": 0.7289467430000514,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.699452037166338
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 466,
+              "last_batch_nll": 3.569612503051758,
+              "seconds": 0.7110204529999464,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.699452053406276
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.5696122646331787,
+              "seconds": 1.1823542630008887,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.699452035536524
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 466,
+              "last_batch_nll": 3.5696122646331787,
+              "seconds": 0.7371684999998251,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.699452043569181
+            }
+          }
+        },
+        {
+          "seed": 74,
+          "order": [
+            "fast-auto",
+            "direct",
+            "torch-unique",
+            "adaptive",
+            "torch-last",
+            "torch-loop",
+            "torch-fused",
+            "torch-foreach"
+          ],
+          "duplicates": 165,
+          "avoidable": 165,
+          "results": {
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 475,
+              "last_batch_nll": 4.42223596572876,
+              "seconds": 0.7448284479996801,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6400195552269
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.42223596572876,
+              "seconds": 1.0210119910007052,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640019579557702
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 475,
+              "last_batch_nll": 4.42223596572876,
+              "seconds": 0.8870228460000362,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640019552316517
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 475,
+              "last_batch_nll": 4.422236442565918,
+              "seconds": 0.8802455369987001,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640019568731077
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.42223596572876,
+              "seconds": 1.1053763469990372,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6400195906171575
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.42223596572876,
+              "seconds": 1.6128652730003523,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640019574435428
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.42223596572876,
+              "seconds": 1.3682850369987136,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640019558370113
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.42223596572876,
+              "seconds": 1.377031904999967,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.640019574435428
+            }
+          }
+        },
+        {
+          "seed": 75,
+          "order": [
+            "torch-fused",
+            "torch-last",
+            "torch-foreach",
+            "torch-unique",
+            "torch-loop",
+            "fast-auto",
+            "adaptive",
+            "direct"
+          ],
+          "duplicates": 150,
+          "avoidable": 150,
+          "results": {
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.763092517852783,
+              "seconds": 1.3466106220002985,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.649595417198725
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.763092517852783,
+              "seconds": 1.0040864819984563,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.649595404276624
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.763092517852783,
+              "seconds": 1.5113529249993007,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.649595400085673
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 490,
+              "last_batch_nll": 4.763092517852783,
+              "seconds": 0.7682462479988317,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.649595414637588
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.763092517852783,
+              "seconds": 1.3642908910005644,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.649595400085673
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 490,
+              "last_batch_nll": 4.763092517852783,
+              "seconds": 0.7647929659997317,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.649595434428193
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 490,
+              "last_batch_nll": 4.763092517852783,
+              "seconds": 0.6732063370000105,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.649595394148491
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.763092517852783,
+              "seconds": 0.90401884899984,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.6495953924022615
+            }
+          }
+        },
+        {
+          "seed": 76,
+          "order": [
+            "direct",
+            "adaptive",
+            "fast-auto",
+            "torch-loop",
+            "torch-unique",
+            "torch-foreach",
+            "torch-last",
+            "torch-fused"
+          ],
+          "duplicates": 169,
+          "avoidable": 169,
+          "results": {
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.385036945343018,
+              "seconds": 0.8988009029999375,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.781353761616629
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 471,
+              "last_batch_nll": 4.385036945343018,
+              "seconds": 0.6203930679985206,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.781353747064713
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 471,
+              "last_batch_nll": 4.385036468505859,
+              "seconds": 0.7487288950014772,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.781353732163552
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.385036468505859,
+              "seconds": 1.4014345300001878,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.7813537896145135
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 471,
+              "last_batch_nll": 4.385036468505859,
+              "seconds": 0.6284807470001397,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.78135375113925
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.385036468505859,
+              "seconds": 1.438824996999756,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.7813537896145135
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.385036945343018,
+              "seconds": 1.0125148879997141,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.781353757658508
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.385036468505859,
+              "seconds": 1.269742859998587,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.781353778205812
+            }
+          }
+        },
+        {
+          "seed": 77,
+          "order": [
+            "torch-last",
+            "torch-unique",
+            "torch-fused",
+            "fast-auto",
+            "torch-foreach",
+            "direct",
+            "torch-loop",
+            "adaptive"
+          ],
+          "duplicates": 146,
+          "avoidable": 146,
+          "results": {
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.508728504180908,
+              "seconds": 0.9425104749989259,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.454627580125816
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 494,
+              "last_batch_nll": 4.508728504180908,
+              "seconds": 0.7212696480000886,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.454627564176917
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.508728504180908,
+              "seconds": 1.507671097999264,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.45462759048678
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 494,
+              "last_batch_nll": 4.508728504180908,
+              "seconds": 0.7486284860005981,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.454627572442405
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.508728504180908,
+              "seconds": 1.3363803970005392,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.454627591767348
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.508728504180908,
+              "seconds": 0.9262039390014252,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.454627567320131
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 4.508728504180908,
+              "seconds": 1.573640394000904,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.454627591767348
+            },
+            "adaptive": {
+              "targets": 640,
+              "encoded": 494,
+              "last_batch_nll": 4.508728504180908,
+              "seconds": 0.918314062000718,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.454627577913925
+            }
+          }
+        },
+        {
+          "seed": 78,
+          "order": [
+            "adaptive",
+            "torch-loop",
+            "direct",
+            "torch-foreach",
+            "fast-auto",
+            "torch-fused",
+            "torch-unique",
+            "torch-last"
+          ],
+          "duplicates": 172,
+          "avoidable": 172,
+          "results": {
+            "adaptive": {
+              "targets": 640,
+              "encoded": 468,
+              "last_batch_nll": 3.797755718231201,
+              "seconds": 0.6504160570002568,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.7105103702051565
+            },
+            "torch-loop": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.797755718231201,
+              "seconds": 1.3726746370011824,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.7105103702051565
+            },
+            "direct": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.797755718231201,
+              "seconds": 1.2290100370009895,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.710510377772152
+            },
+            "torch-foreach": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.797755718231201,
+              "seconds": 1.41827311400084,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.7105103702051565
+            },
+            "fast-auto": {
+              "targets": 640,
+              "encoded": 468,
+              "last_batch_nll": 3.797755718231201,
+              "seconds": 0.7690119860017148,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.710510367527604
+            },
+            "torch-fused": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.797755718231201,
+              "seconds": 1.2358202019986493,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.710510366363451
+            },
+            "torch-unique": {
+              "targets": 640,
+              "encoded": 468,
+              "last_batch_nll": 3.797755718231201,
+              "seconds": 0.8425310460006585,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.710510362754576
+            },
+            "torch-last": {
+              "targets": 640,
+              "encoded": 640,
+              "last_batch_nll": 3.797755718231201,
+              "seconds": 1.0452832899991336,
+              "peak_cuda_bytes": null,
+              "validation_nll": 4.710510384640656
+            }
+          }
+        }
+      ],
+      "summary": {
+        "torch-loop": {
+          "median_s": 1.4195418039998913,
+          "median_validation_nll": 4.645089226163691,
+          "max_diff_vs_torch_loop": 0.0,
+          "max_diff_vs_adaptive": 6.332993507385254e-08,
+          "median_paired_speedup_of_adaptive": 1.9993923401896236,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-foreach": {
+          "median_s": 1.4058355930001198,
+          "median_validation_nll": 4.645089226163691,
+          "max_diff_vs_torch_loop": 0.0,
+          "max_diff_vs_adaptive": 6.332993507385254e-08,
+          "median_paired_speedup_of_adaptive": 2.0157551642212144,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-fused": {
+          "median_s": 1.3442856729998311,
+          "median_validation_nll": 4.645089223165996,
+          "max_diff_vs_torch_loop": 3.6961864680051804e-08,
+          "max_diff_vs_adaptive": 6.204936653375626e-08,
+          "median_paired_speedup_of_adaptive": 1.8533867004897437,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-last": {
+          "median_s": 1.0083006849990852,
+          "median_validation_nll": 4.6450892270950135,
+          "max_diff_vs_torch_loop": 4.6798959374427795e-08,
+          "max_diff_vs_adaptive": 5.157198756933212e-08,
+          "median_paired_speedup_of_adaptive": 1.4220468561613435,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "torch-unique": {
+          "median_s": 0.7447579479994602,
+          "median_validation_nll": 4.645089229859877,
+          "max_diff_vs_torch_loop": 6.111804395914078e-08,
+          "max_diff_vs_adaptive": 2.0489096641540527e-08,
+          "median_paired_speedup_of_adaptive": 1.0103678589881857,
+          "adaptive_wins": 5,
+          "pairs": 8,
+          "verified": true
+        },
+        "fast-auto": {
+          "median_s": 0.7486786905010376,
+          "median_validation_nll": 4.64508924758411,
+          "max_diff_vs_torch_loop": 5.745096132159233e-08,
+          "max_diff_vs_adaptive": 4.0279701352119446e-08,
+          "median_paired_speedup_of_adaptive": 1.0335062656739542,
+          "adaptive_wins": 5,
+          "pairs": 8,
+          "verified": true
+        },
+        "direct": {
+          "median_s": 0.9561102750003556,
+          "median_validation_nll": 4.6450892149005085,
+          "max_diff_vs_torch_loop": 2.8870999813079834e-08,
+          "max_diff_vs_adaptive": 3.4458935260772705e-08,
+          "median_paired_speedup_of_adaptive": 1.3502437026313263,
+          "adaptive_wins": 8,
+          "pairs": 8,
+          "verified": true
+        },
+        "adaptive": {
+          "median_s": 0.7276117984993107,
+          "median_validation_nll": 4.6450892131833825,
+          "max_diff_vs_torch_loop": 6.332993507385254e-08,
+          "max_diff_vs_adaptive": 0.0,
+          "median_paired_speedup_of_adaptive": 1.0,
+          "adaptive_wins": 0,
+          "pairs": 8,
+          "verified": true
+        }
+      },
+      "targets_per_method": 5120,
+      "duplicate_fraction": 0.2541015625,
+      "avoided_fraction": 0.2541015625,
+      "verified": true
+    }
+  },
+  "verified": true
+}

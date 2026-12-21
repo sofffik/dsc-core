@@ -32,7 +32,8 @@ jobs:
         run: |
           sha256sum -c release/SHA256SUMS
           python tools/build_speed_notebook.py
-          git diff --exit-code -- examples/DSC-Core-Speed.ipynb
+          git diff --exit-code -- examples/DSC-Core-Speed.ipynb examples/DSC-Core-Controls.ipynb
+          python benchmarks/check_controls.py benchmarks/controls-cpu.json
       - name: Install from source with CPU PyTorch
         run: |
           python -m pip install .
@@ -55,3 +56,9 @@ jobs:
           python -c 'import json; r = json.load(open("speed-check.json")); assert r["verified"] and len(r["trials"]) == 2'
       - name: Check cold and warm Git cache behavior
         run: python benchmarks/cache.py --repeats 1
+      - name: Check low-repeat screening and compare eight PyTorch methods
+        run: |
+          python benchmarks/screen.py --steps 4 --repeats 2 > screening.json
+          python benchmarks/controls.py --device cpu --steps 3 --batch-size 32 --repeats 8 > controls.json
+          python benchmarks/check_controls.py controls.json | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash

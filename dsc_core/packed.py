@@ -18,14 +18,31 @@ def _compact(x):
     return x, None
 
 
+def _screen(x):
+    """Skip sorting full rows only when reaching 12.5% reuse is impossible."""
+    if len(x) < 16:
+        return x, None
+    # Equal rows always have equal tags. Distinct tags therefore give a
+    # lower bound on distinct rows, even if every other tag collides.
+    words = x.view(np.uint32)
+    tags = words[:, 0] ^ words[:, -1]
+    tags.sort()
+    distinct = 1 + np.count_nonzero(tags[1:] != tags[:-1])
+    if distinct * 8 > len(x) * 7:
+        return x, None
+    return _compact(x)
+
+
 def packed_batches(corpus, steps, batch_size, seed, sampling, device,
-                   grouped=True, chunk_steps=32):
+                   grouped=True, chunk_steps=32, *, screen=False):
     """Yield contiguous long tensors (contexts, targets, inverse) on device.
 
     With grouping enabled, duplicate contexts within a batch are combined
     only if the Transformer auto threshold is met. Applying index_select(0,
     inverse) to the logits then restores the original order. Targets are
-    never reordered. Uncombined batches have inverse=None.
+    never reordered. Uncombined batches have inverse=None. With screen=True
+    random batches use a cheap lower bound before exact grouping. Aligned
+    revisions go straight to the exact check because repeats are common.
 
     Each chunk holds up to chunk_steps optimizer steps. The returned views
     share storage within their chunk. CUDA copies run on the current stream
@@ -36,6 +53,9 @@ def packed_batches(corpus, steps, batch_size, seed, sampling, device,
         raise ValueError("chunk_steps must be a positive integer")
     if not isinstance(grouped, bool):
         raise TypeError("grouped must be a boolean")
+    if not isinstance(screen, bool):
+        raise TypeError("screen must be a boolean")
+    compact = _screen if screen and sampling == "random" else _compact
     device = torch.device(device)
     if device.type not in ("cpu", "cuda"):
         raise ValueError("expected a CPU or CUDA device")
@@ -59,7 +79,7 @@ def packed_batches(corpus, steps, batch_size, seed, sampling, device,
         spans = []
         end = 0
         for x, y in chain((first,), islice(stream, count - 1)):
-            x, inverse = _compact(x) if grouped else (x, None)
+            x, inverse = compact(x) if grouped else (x, None)
             start = end
             labels = start + x.size
             indices = labels + size

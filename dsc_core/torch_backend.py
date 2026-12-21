@@ -5,6 +5,7 @@ zero in each window. No attention, random masks or normalization cross examples.
 """
 import argparse
 import copy
+from functools import lru_cache
 import json
 from pathlib import Path
 from time import perf_counter
@@ -15,7 +16,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .model import WINDOW, _contexts, _byte_ids
-from .packed import packed_batches
+from .packed import _screen, packed_batches
 from .scoring import Scorer
 from .training import batches
 
@@ -40,10 +41,19 @@ class Block(nn.Module):
         self.ff = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 4 * width),
                                 nn.GELU(), nn.Linear(4 * width, width))
 
-    def forward(self, state, *, last_only=False):
+    def forward(self, state, *, last_only=False, split_query=False):
         b, t, d = state.shape
-        qkv = self.qkv(self.norm(state)).view(b, t, 3, self.heads, d // self.heads)
-        q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
+        z = self.norm(state)
+        if last_only and split_query:
+            # Keep the original parameter and checkpoint layout. The query
+            # projection now sees one token and K/V still see all tokens.
+            w = self.qkv.weight
+            q = F.linear(z[:, -1], w[:d]).view(b, self.heads, 1, d // self.heads)
+            kv = F.linear(z, w[d:]).view(b, t, 2, self.heads, d // self.heads)
+            k, v = kv.permute(2, 0, 3, 1, 4).unbind(0)
+        else:
+            qkv = self.qkv(z).view(b, t, 3, self.heads, d // self.heads)
+            q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
         if last_only:
             # Only the last query survives the readout. Its full causal row
             # includes all keys. A 1 x t causal mask would hide keys 1..t-1.
@@ -68,23 +78,35 @@ class ByteTransformer(nn.Module):
         self.blocks = nn.Sequential(*(Block(width, heads) for _ in range(layers)))
         self.readout = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 256))
 
-    def forward(self, x, *, last_only=False):
+    def forward(self, x, *, last_only=False, split_query=False):
         if x.ndim != 2 or x.shape[1] != WINDOW:
             raise ValueError(f"expected rows of {WINDOW} byte IDs")
         states = self.embedding(x) + self.position
         if last_only:
             for i, block in enumerate(self.blocks):
                 if i == len(self.blocks) - 1:
-                    return self.readout(block(states, last_only=True))
+                    return self.readout(block(states, last_only=True, split_query=split_query))
                 states = block(states)
         return self.readout(self.blocks(states)[:, -1])
 
 
-METHODS = ("baseline", "auto", "grouped", "fast", "fast-auto")
+METHODS = ("baseline", "auto", "grouped", "fast", "fast-auto", "direct", "adaptive")
 
 
-def _packed_loss(model, x, y, inverse):
-    logits = model(x, last_only=True)
+@lru_cache(maxsize=1)
+def cpu_fused_available():
+    """Probe a separate scalar so an unsupported kernel never touches the model."""
+    p = nn.Parameter(torch.ones(1, device="cpu", dtype=torch.float32))
+    p.grad = torch.ones_like(p)
+    try:
+        torch.optim.AdamW([p], fused=True).step()
+    except (RuntimeError, ValueError, TypeError):
+        return False
+    return True
+
+
+def _packed_loss(model, x, y, inverse, *, split_query=False):
+    logits = model(x, last_only=True, split_query=split_query)
     if inverse is not None:
         logits = logits.index_select(0, inverse)
     return F.cross_entropy(logits, y), len(x)
@@ -104,17 +126,20 @@ def batch_loss(model, x, y, method="auto"):
     if y.shape != (len(x),):
         raise ValueError("one target per context required")
     inverse = None
-    if method not in ("baseline", "fast") and (method == "grouped" or len(x) >= 16):
+    if method == "adaptive":
+        x, inverse = _screen(x)
+    elif method in ("auto", "fast-auto", "grouped") and (method == "grouped" or len(x) >= 16):
         keys = x.view(np.dtype((np.void, WINDOW))).ravel()
         _, keep, idx = np.unique(keys, return_index=True, return_inverse=True)
         if method == "grouped" or len(keep) * 8 <= len(x) * 7:
             x = x[keep]
             inverse = idx.reshape(-1)
     device = model.position.device
-    if method in ("fast", "fast-auto"):
+    if method in ("fast", "fast-auto", "direct", "adaptive"):
         return _packed_loss(model, torch.tensor(x, dtype=torch.long, device=device),
                             torch.tensor(y, dtype=torch.long, device=device),
-                            None if inverse is None else torch.as_tensor(inverse, dtype=torch.long, device=device))
+                            None if inverse is None else torch.as_tensor(inverse, dtype=torch.long, device=device),
+                            split_query=method in ("direct", "adaptive"))
     logits = model(torch.tensor(x, dtype=torch.long, device=device))
     if inverse is not None:
         logits = logits.index_select(0, torch.as_tensor(inverse, dtype=torch.long, device=device))
@@ -128,6 +153,8 @@ def fit(model, corpus, *, steps=100, batch_size=64, seed=42, method="auto",
 
     Fast modes pack transfers across steps but update once per minibatch.
     Fast-auto additionally shares equal inputs within each minibatch.
+    Direct and adaptive also skip unused query projections. Adaptive applies
+    exact duplicate grouping, with an early exit for diverse random batches.
     """
     if type(model) is not ByteTransformer:
         raise TypeError("only the deterministic ByteTransformer is supported")
@@ -137,19 +164,22 @@ def fit(model, corpus, *, steps=100, batch_size=64, seed=42, method="auto",
         raise ValueError("learning rate must be positive")
     model.train()
     device = model.position.device
-    fast = method in ("fast", "fast-auto")
-    use_fused = fast and device.type == "cuda" and model.position.dtype == torch.float32
+    split = method in ("direct", "adaptive")
+    fast = split or method in ("fast", "fast-auto")
+    use_fused = fast and model.position.dtype == torch.float32 and (
+        device.type == "cuda" or (split and device.type == "cpu" and cpu_fused_available()))
     opt = torch.optim.AdamW(model.parameters(), lr=lr, **({"fused": True} if use_fused else {}))
     if fast:
         iterator = packed_batches(corpus, steps, batch_size, seed, sampling, device,
-                                  grouped=method == "fast-auto")
+                                  grouped=method in ("fast-auto", "adaptive"),
+                                  screen=method == "adaptive")
     else:
         iterator = batches(corpus, steps, batch_size, np.random.default_rng(seed), sampling)
     encoded = 0
     for batch in iterator:
         opt.zero_grad(set_to_none=True)
         if fast:
-            loss, count = _packed_loss(model, *batch)
+            loss, count = _packed_loss(model, *batch, split_query=split)
         else:
             loss, count = batch_loss(model, *batch, method=method)
         loss.backward()

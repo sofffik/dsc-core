@@ -14,6 +14,10 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.2.2 training controls
+
+[Compare eight methods and test rare repeats](CONTROLS.md) on real C revisions, uniform bytes and matching offsets. The comparison includes a separate PyTorch model, three AdamW implementations and a grouping control using `torch.unique`. The [0.2.1 T4 results](../docs/PYTORCH.md#tesla-t4-results-for-021) apply to the four older methods only.
+
 ## Version 0.2.1 training speed
 
 The [public history run](speed-cpu.json) and [constructed Python demo](speed-demo-cpu.json) compare the earlier `baseline` and `auto` methods with `fast` and `fast-auto`. Install the [PyTorch extra](../docs/PYTORCH.md) first. To reproduce the runs use one thread and four seeds.

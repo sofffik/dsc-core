@@ -6,4 +6,6 @@ e58103785015e49ee3e9ece39070fd31d297955eff289172b70dd4c025d7eede  release/before
 17940e66f4316572b8f564e12d7d32581af35fa7dfb46b02c4fa3e7d5497cbbb  docs/DSC-Core-0.2-Guide.pdf
 b785431f09ca1729646cb08997d11dfb4096e5240c1e7ee7820ebe8319262eb4  examples/DSC-Core-GPU.ipynb
 f67180b960fcd890f998ca33948ae5329a084bdcfc792784095809c454ac1fc7  release/dsc_core-0.2.1-py3-none-any.whl
-cf67ec08f2ffbf73ac9b674e8538da9622ae589c44bdc1af25a05b0beb5f3edb  examples/DSC-Core-Speed.ipynb
+f800508bc1cbaf14b065872854a695ee440287b75f3e6cd2aa57be010ec9c433  release/dsc_core-0.2.2-py3-none-any.whl
+c688351fa7c52e5e84caca3e735b9bf913c9521bdaedb91301f9d5228adabcee  examples/DSC-Core-Speed.ipynb
+49193b380808c655a30d8f0abd7a3e67d924cab159d9a8fdda05366d71351c98  examples/DSC-Core-Controls.ipynb
