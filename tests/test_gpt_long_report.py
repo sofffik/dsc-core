@@ -1,4 +1,5 @@
-"""Check complete and smoke GPT-2 reports without training a model."""
+"""Check complete, smoke and input length reports without training a model."""
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "benchmarks"), *sys.path]):
     from check_gpt_long import PROTOCOL, check, summarize
+    from gpt_context import check as check_context
 
 
 def example(smoke=False):
@@ -27,6 +29,19 @@ def example(smoke=False):
 
 
 class LongReportTests(unittest.TestCase):
+    def test_context_lengths_and_equal_exposure(self):
+        report = json.loads((Path(__file__).resolve().parents[1] / "benchmarks" /
+                             "gpt-context-cpu.json").read_text(encoding="utf-8"))
+        self.assertIn("| 128 | direct |", check_context(report))
+        trial = report["trials"][1]
+        for field, value in (("targets", 1024), ("update", "direct"), ("train_s", 0),
+                             ("mean_nll", trial["direct"]["mean_nll"] + .01)):
+            with patch.dict(trial["in-backward"], {field: value}), self.assertRaises(ValueError):
+                check_context(report)
+        report["trials"].reverse()
+        with self.assertRaises(ValueError):
+            check_context(report)
+
     def setUp(self):
         self.report = example()
         self.runs = self.report["runs"]

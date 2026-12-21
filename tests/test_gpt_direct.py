@@ -37,7 +37,7 @@ class DirectTests(unittest.TestCase):
     def test_auto_uses_configured_batch_and_preserves_every_target(self):
         # Two small blocks, each with four projections, one tied LM head.
         per_token = 4 * (2 * (64 + 32 + 80 + 80) + 48 + 16) + 8
-        for size, length, update in ((1, 1, "direct"), (2, 3, "in-backward")):
+        for size, length, update in ((1, 1, "direct"), (2, 3, "direct"), (2, 6, "in-backward")):
             with self.subTest(size=size, length=length):
                 before = self.state()
                 ref = copy.deepcopy(self.model)
@@ -49,11 +49,33 @@ class DirectTests(unittest.TestCase):
                 self.assertEqual(result["update"], update)
                 self.assertEqual(result["factor_bytes"], per_token * size * length)
                 self.assertEqual(result["largest_gradient_bytes"], 16 * 64 * 4)
+                self.assertEqual(result["matrix_gradient_bytes"], (2 * 12 * 16 * 16 + 32 * 16) * 4)
+                self.assertEqual(result["factor_bytes"] <= result["matrix_gradient_bytes"],
+                                 update == "direct")
                 self.assertEqual(result["targets"], 8)
                 self.assertEqual(result["mean_nll"], expected["mean_nll"])
                 for a, b in zip(self.model.parameters(), ref.parameters(), strict=True):
                     torch.testing.assert_close(a, b, atol=0, rtol=0)
                 self.assert_restored(before)
+
+    def test_auto_on_stock_gpt2_dimensions_without_allocating_the_model(self):
+        # Use zero-stride views to test the geometry without a 475 MiB model.
+        from unittest.mock import patch
+        from types import SimpleNamespace
+
+        def projection(rows, cols):
+            return SimpleNamespace(weight=torch.zeros(1).expand(rows, cols))
+
+        layers = [projection(a, b) for _ in range(12) for a, b in
+                  ((768, 2304), (768, 768), (768, 3072), (3072, 768))]
+        head = projection(50257, 768)
+        embedding = SimpleNamespace(embedding_dim=768, weight=head.weight)
+        with patch("dsc_core.direct._projections", return_value=(layers, head, embedding)):
+            for length, expected in ((16, "direct"), (32, "direct"), (64, "direct"),
+                                     (128, "in-backward")):
+                choice = select_update(self.model, "auto", "sgd", 8, length)
+                self.assertEqual(choice["update"], expected)
+                self.assertEqual(choice["factor_bytes"], 8 * length * 797004)
 
     def test_auto_fallback_and_explicit_choice(self):
         before = self.state()

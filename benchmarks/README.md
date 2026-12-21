@@ -14,6 +14,18 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.8.1 input lengths
+
+Read the [recorded context measurements](gpt-context-cpu.json) using the first command. The rest repeat the run on Linux with the GPT-2 extra installed and a verified checkpoint in `../gpt2-local`. The next section includes the installation and download commands.
+
+```sh
+python benchmarks/gpt_context.py --check benchmarks/gpt-context-cpu.json
+python benchmarks/gpt_context.py --model-dir ../gpt2-local > contexts.json
+python benchmarks/gpt_context.py --check contexts.json
+```
+
+Each pair compares manually selected updates on the same four steps. The checker compares target counts, encoded rows and mean loss. Timing order alternates between lengths. [See how the automatic choice uses matrix sizes](../docs/GPT2.md#input-length-and-memory).
+
 ## Version 0.8.0 training for 100 steps
 
 Check the [saved Linux CPU report](gpt-long-cpu.json) with just Python. The checker verifies the training protocol, the shared input digest, the ordered checkpoints, the per-step SGD losses and the held-out losses. It computes the first measured target hit and includes the time spent on all validation checks through that hit.

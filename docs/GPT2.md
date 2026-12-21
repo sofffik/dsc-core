@@ -25,7 +25,21 @@ Keep the default `--optimizer sgd --update standard` for a reference run. To com
 
 The choice is made once before the first update. `requested_update` holds the requested mode and `update` holds the one used. The option keeps examples in their original order. The separate `--batching auto` option can change their order.
 
-For eligible CPU models, the trainer estimates the storage for projection inputs and output gradients plus token IDs and embedding gradients at the configured full batch size. Each projection contributes the sum of its input and output widths times the number of token positions and the bytes per value. It picks direct updates if this total (`factor_bytes`) fits within the size of the largest dense matrix gradient (`largest_gradient_bytes`). For GPT-2 small at float32, eight 16-token rows need an estimated 97.3 MiB for these factors. The largest single gradient would take 147.2 MiB. At eight 32-token rows the estimate doubles, so auto selects in-backward.
+### Input length and memory
+
+For eligible CPU models, the trainer estimates the storage for projection inputs and output gradients plus token IDs and embedding gradients at the configured full batch size. Each projection contributes the sum of its input and output widths times the number of token positions and the bytes per value. Version 0.8.1 picks direct updates if this total (`factor_bytes`) fits within the combined size of the dense matrix gradients it replaces (`matrix_gradient_bytes`). The shared embedding and output matrix count once. The output also reports the largest single gradient (`largest_gradient_bytes`).
+
+The 0.8.0 rule compared all factors with the largest single gradient. That switched away from direct updates too early in our short runs. For GPT-2 small at float32, the largest gradient takes 147.2 MiB and the combined gradients take 471.2 MiB. At eight rows per batch the factor estimate grows from 97.3 MiB at 16 tokens to 389.2 MiB at 64 tokens, then 778.3 MiB at 128 tokens.
+
+We [timed both methods](../benchmarks/gpt-context-cpu.json) in fresh processes on the same four Python source files. Each run used four CPU threads, eight rows per batch, four SGD steps and a timed copy of the weights. The final column applies the revised rule to these shapes.
+
+| Tokens per row | Direct time | In-backward time | Direct peak RSS | In-backward peak RSS | Auto in 0.8.1 |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 32 | 4.747 s | 5.139 s | 1,416 MiB | 1,674 MiB | direct |
+| 64 | 8.421 s | 8.782 s | 1,809 MiB | 1,954 MiB | direct |
+| 128 | 18.173 s | 17.729 s | 2,655 MiB | 2,664 MiB | in-backward |
+
+Direct used less memory and finished earlier at 32 and 64 tokens. At 128 tokens in-backward took 2.4% less time with a slightly higher peak. The largest difference in mean training loss within a pair was below 0.00003. Each pair ran once. Treat close timings as provisional. Compare within each row because the number of targets changes with length.
 
 This rule uses tensor sizes. It does not time your computer or predict peak process memory. Activations, allocator behavior, temporary buffers, repeated rows and partial batches can all change actual usage. Direct updates now release each matrix's temporary tensors when consumed, starting with the large output layer.
 

@@ -1,4 +1,4 @@
-# DSC Core 0.8.0
+# DSC Core 0.8.1
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
@@ -10,7 +10,9 @@ This standalone Python project includes a small neural network, a command-line i
 
 ## Fine-tune GPT-2 on your own files
 
-**New in 0.8.0.** Try [automatic update selection](docs/GPT2.md#choose-an-update-and-optimizer) with `--update auto`. For short CPU batches, DSC can update large matrices directly even when every example is different. For larger batches it can release gradients one at a time. The choice uses estimated memory and model compatibility. It leaves the training order alone.
+Try [automatic update selection](docs/GPT2.md#choose-an-update-and-optimizer) with `--update auto`. For short CPU batches, DSC can update large matrices directly even when every example is different. For larger batches it can release gradients one at a time. The choice uses estimated memory and model compatibility. It leaves the training order alone.
+
+**New in 0.8.1.** The selector now accounts for all the matrix gradients that direct updates replace. With eight rows of 32 or 64 tokens on GPT-2 small, it selects direct updates. [See the measurements by input length](docs/GPT2.md#input-length-and-memory).
 
 Ordinary SGD is still the default. To train with PyTorch AdamW, add `--optimizer adamw`. AdamW keeps two extra arrays for every trainable parameter and can change the model's predictions. It always uses standard updates. The command saves the model and tokenizer. A new run starts a fresh optimizer.
 
@@ -26,7 +28,7 @@ Replace the examples with related versions of your own UTF-8 files. If `suggeste
 
 ### What the tests found
 
-With 800 different inputs, automatic SGD selected direct updates. On this CPU it finished 100 steps in **60.14 seconds** versus **87.95 seconds** for ordinary PyTorch SGD. Training took 31.6% less time and peak process memory fell 20.6%. Both models made the same top prediction at all 512 test positions.
+In the 0.8.0 experiment with 800 different inputs, automatic SGD selected direct updates. On this CPU it finished 100 steps in **60.14 seconds** versus **87.95 seconds** for ordinary PyTorch SGD. Training took 31.6% less time and peak process memory fell 20.6%. Both models made the same top prediction at all 512 test positions. Version 0.8.1 makes the same selection for this batch size and sequence length.
 
 AdamW gave the lowest final test loss in this run. It took 95.36 seconds and used 2,788 MiB of peak memory compared with 1,457 MiB for automatic SGD. The results cover one run per method with short contexts. [See the learning curves, timing and limitations](docs/GPT2.md#training-for-100-steps) or [repeat the comparison](benchmarks/README.md#version-080-training-for-100-steps).
 

@@ -61,7 +61,7 @@ cell(f"manifest = {manifest!r}\n"
      hidden=True)
 
 cell('''output = work / "dsc-both-results.json"
-report = dict(protocol="DSC Core 0.8.0 / byte controls, GPT-2 and validation target",
+report = dict(protocol="DSC Core 0.8.1 / byte controls, GPT-2 and validation target",
               gpu=torch.cuda.get_device_name(0), torch=torch.__version__, manifest=manifest,
               controls=None, gpt2=None, target=None, errors=[])
 

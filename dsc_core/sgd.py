@@ -74,7 +74,7 @@ def resolve_weight_decay(optimizer, weight_decay=None):
 
 
 def select_update(model, update, optimizer, batch_size, length):
-    """Choose once per fit. Compare retained factors with one large gradient.
+    """Choose once per fit. Compare factors with the matrix gradients they replace.
 
     Use the configured full batch as an upper bound on input positions.
     This is a storage heuristic, not an estimate of total process memory.
@@ -106,11 +106,15 @@ def select_update(model, update, optimizer, batch_size, length):
     per_token = sum(sum(w.shape) * w.element_size() for w in weights)
     per_token += 8 + embedding.embedding_dim * embedding.weight.element_size()
     factors = batch_size * length * per_token
-    largest = max(w.numel() * w.element_size() for w in weights)
-    fits = factors <= largest
+    # The output head and input embedding share one parameter. Count the
+    # dense gradient for that matrix once, like all the other projections.
+    gradients = [w.numel() * w.element_size() for w in weights]
+    dense_bytes = sum(gradients)
+    fits = factors <= dense_bytes
     return dict(info, update="direct" if fits else "in-backward",
                 update_reason="short_context" if fits else "factor_memory",
-                factor_bytes=factors, largest_gradient_bytes=largest)
+                factor_bytes=factors, matrix_gradient_bytes=dense_bytes,
+                largest_gradient_bytes=max(gradients))
 
 
 @contextmanager

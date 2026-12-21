@@ -73,6 +73,7 @@ jobs:
           python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-private-cpu.json
           python benchmarks/gpt_steady.py --check benchmarks/gpt-direct-warm-cpu.json
           python benchmarks/check_gpt_long.py benchmarks/gpt-long-cpu.json
+          python benchmarks/gpt_context.py --check benchmarks/gpt-context-cpu.json
       - name: Preview example files using only the tokenizer
         run: |
           python -I -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir "$RUNNER_TEMP/gpt2" --plan-only --download
@@ -102,7 +103,7 @@ jobs:
           assert plan["ordered_encoded"] == 4 and plan["auto_encoded"] == fit["encoded"] == 2
           assert plan["targets"] == fit["targets"] == 64
           assert fit["requested_update"] == "auto" and fit["optimizer"] == "sgd"
-          assert fit["factor_bytes"] <= fit["largest_gradient_bytes"]
+          assert fit["factor_bytes"] <= fit["matrix_gradient_bytes"]
           assert fit["update"] == "direct" and fit["private_weights"] and fit["tokens_per_s"] > 0
           assert fit["peak_rss_bytes"] > 0 and fit["peak_cuda_bytes"] is None
           assert ref["update"] == "in-backward" and ref["private_weights"]
