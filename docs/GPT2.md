@@ -1,8 +1,63 @@
-# Training GPT-2 on repeated chunks
+# Fine-tuning GPT-2 on local files
 
 Suppose an update contains eight short passages from related files. If four passages start with exactly the same tokens, a deterministic language model will make the same predictions for all four inputs. DSC runs that input once, then gives each original example its full weight in the training loss.
 
 This optional adapter works with the existing [pretrained GPT-2 small checkpoint](https://huggingface.co/openai-community/gpt2/tree/607a30d783dfa663caf39e06633721c8d4cfcd7e). It uses all 124,439,808 trainable parameters. The byte model and the GPT-2 adapter have different training objectives. GPT-2 predicts the next token at every position, so the adapter keeps all position outputs.
+
+## Choose an update and optimizer
+
+Version 0.8.0 adds automatic update selection and an optional AdamW optimizer. A local CPU can run both examples below. Start at the repository root. Use a new output directory for every fit.
+
+```sh
+python -m pip install ".[gpt2]"
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --threads 4 --update auto --private-weights --max-steps 6 -o ../sgd-example
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --threads 4 --optimizer adamw --weight-decay 0.01 --update auto --private-weights --max-steps 6 -o ../adamw-example
+```
+
+Keep the default `--optimizer sgd --update standard` for a reference run. To compare CPU implementations of the same optimizer, use the same learning rate, files, batch order and weight copy setting. With limited RAM, leave off `--private-weights`. The example files are small enough for a quick check. Use more data and a separate validation file before deciding how to train your own model.
+
+| When you request `--update auto` | Selected update | Reason in the JSON output |
+| --- | --- | --- |
+| AdamW on any supported device | `standard` | `adamw` |
+| Plain SGD on a supported CPU GPT-2 with small temporary matrices | `direct` | `short_context` |
+| Same model with larger temporary matrices | `in-backward` | `factor_memory` |
+| Other models, devices or unsupported direct settings | `standard` | `unsupported_model` |
+
+The choice is made once before the first update. `requested_update` holds the requested mode and `update` holds the one used. The option keeps examples in their original order. The separate `--batching auto` option can change their order.
+
+For eligible CPU models, the trainer estimates the storage for projection inputs and output gradients plus token IDs and embedding gradients at the configured full batch size. Each projection contributes the sum of its input and output widths times the number of token positions and the bytes per value. It picks direct updates if this total (`factor_bytes`) fits within the size of the largest dense matrix gradient (`largest_gradient_bytes`). For GPT-2 small at float32, eight 16-token rows need an estimated 97.3 MiB for these factors. The largest single gradient would take 147.2 MiB. At eight 32-token rows the estimate doubles, so auto selects in-backward.
+
+This rule uses tensor sizes. It does not time your computer or predict peak process memory. Activations, allocator behavior, temporary buffers, repeated rows and partial batches can all change actual usage. Direct updates now release each matrix's temporary tensors when consumed, starting with the large output layer.
+
+### What AdamW changes
+
+AdamW tracks a moving average of each gradient and its square. This can change both the speed of learning and the final predictions. The trainer uses PyTorch AdamW with one parameter group, default betas and epsilon, and weight decay of 0.01 unless specified. Decay applies to all parameters with gradients including normalization parameters and biases. Use `--weight-decay 0` to disable decay. Plain SGD accepts only zero decay.
+
+AdamW keeps both moment estimates across all steps and epochs of one call. For 124,439,808 float32 parameters, the two moment tensors alone take about 949 MiB. Saving writes the model and tokenizer. A later training command starts a fresh optimizer. Direct and in-backward updates support plain SGD only. AdamW uses standard updates even with automatic selection.
+
+## Training for 100 steps
+
+We tested whether the CPU update could save time across a longer job while keeping the SGD predictions close to plain PyTorch. The [raw report](../benchmarks/gpt-long-cpu.json) covers the full GPT-2 small model on an AMD EPYC 9V74 with four threads, PyTorch 2.16.0+cpu and Transformers 4.57.6. Each method started with the same 124,439,808 parameters, float32, no dropout, learning rate 0.00005 and a timed copy of the checkpoint weights.
+
+- Training used 800 distinct 16-token inputs sampled without replacement from 841 Python windows. Each of the 100 updates covered eight rows and 128 next-token targets. No method could save work by merging duplicate rows. The input order and target tokens were identical in all four runs.
+- Validation used 512 targets from `dsc_core/review.py` every ten steps. The target was a drop of 0.15 nats per token from the initial validation loss. The final test used 512 different targets from `dsc_core/cli.py` after step 100. Matching input windows from the training files were excluded, as were matches between the two evaluation samples.
+- Each method ran once in a separate Linux process. In order, the runs used plain PyTorch SGD, automatic SGD, in-backward SGD and standard AdamW. All ran to step 100, even after hitting the target. Varying host load and the fixed order can affect comparisons.
+- The training timer covers the weight copy, optimizer setup and updates on prepared batches. Model loading, tokenization, data selection and evaluation are outside this timer. Time to target adds all scheduled validation checks through the first measured hit. Peak RSS includes loading, training and evaluation. Saving was outside this benchmark.
+
+![Training throughput and validation loss every ten steps](gpt-long.svg)
+
+| Method | Training | Tokens/s | Peak RSS | Time to target | Final validation loss | Final test loss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PyTorch SGD | 87.951 s | 145.54 | 1,835 MiB | 10.833 s | 4.000744 | 4.140688 |
+| In-backward SGD | 87.807 s | 145.77 | 1,583 MiB | 10.081 s | 4.000744 | 4.140688 |
+| Auto SGD (direct) | 60.136 s | 212.85 | 1,457 MiB | 7.771 s | 4.000744 | 4.140687 |
+| AdamW | 95.358 s | 134.23 | 2,788 MiB | 12.890 s | 3.366325 | 3.027501 |
+
+Automatic SGD took 31.6% less training time and used 20.6% less peak memory than plain PyTorch SGD. The three SGD methods chose the same highest-probability token at all 512 test positions. The maximum absolute difference in training, validation or test loss was below 0.000002 nats per token. This compares update methods. Version 0.7.0 already offered manual direct updates.
+
+All four runs crossed the target of 4.760965 at the first scheduled check, step 10. We cannot tell which step crossed it first. AdamW had already reached 3.741912 at that check, below the validation loss any of the SGD methods reached by step 100. AdamW used weight decay of 0.01 and changed 32 of the 512 final top predictions relative to SGD. The learning rate was fixed for all methods. No optimizer was tuned separately.
+
+Lower loss means better next-token prediction on these particular files. The graph shows one of the three SGD curves because they overlap at this scale. [Repeat the measurements](../benchmarks/README.md#version-080-training-for-100-steps) before choosing a method for other data or hardware.
 
 ## Direct matrix updates on CPU
 
@@ -215,7 +270,7 @@ Replace the example paths with your own UTF-8 files. Drop `--max-steps` to train
 
 The reader visits corresponding offsets across files, then batches chunks of the same length. Adjacent chunks share a single boundary token. Every token after the first one in each file becomes a target exactly once per complete pass. Short tails get separate batches. No labels cross file boundaries. The model restarts its context for each window. This changes the training context compared with processing long documents as one sequence.
 
-The output JSON reports original rows, encoded rows, supervised tokens, optimizer steps and training time. `mean_nll` is the mean loss over training targets when each was processed. It does not measure performance on unseen text. The saved folder contains Transformers weights in safetensors format, model configuration and tokenizer files. Continuing from that folder starts a new pass with fresh SGD and your specified learning rate.
+The output JSON reports original rows, encoded rows, supervised tokens, optimizer steps and training time. `mean_nll` is the mean loss over training targets when each was processed. It does not measure performance on unseen text. The saved folder contains Transformers weights in safetensors format, model configuration and tokenizer files. Continuing from that folder starts a new pass with a fresh optimizer and your specified learning rate.
 
 ## Local training example
 

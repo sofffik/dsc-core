@@ -44,6 +44,9 @@ jobs:
           python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-cpu.json
           python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-private-cpu.json
           python benchmarks/gpt_steady.py --check benchmarks/gpt-direct-warm-cpu.json
+          python benchmarks/check_gpt_long.py benchmarks/gpt-long-cpu.json
+          python benchmarks/plot_gpt_long.py > "$RUNNER_TEMP/gpt-long.svg"
+          cmp "$RUNNER_TEMP/gpt-long.svg" docs/gpt-long.svg
       - name: Install from source with CPU PyTorch
         run: |
           python -m pip install .

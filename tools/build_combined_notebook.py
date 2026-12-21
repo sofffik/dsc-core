@@ -51,7 +51,7 @@ for module in ("controls", "torch_reference", "edits", "transformer", "gpt_data"
                "gpt_target", "check_target"):
     bundle(f"benchmarks/{module}.py")
 for module in ("test_gpt2_integration", "test_causal", "test_gpt_batching", "test_gpt_sgd",
-               "test_gpt_direct", "test_tune_gpt2"):
+               "test_gpt_direct", "test_gpt_adamw", "test_tune_gpt2"):
     bundle(f"tests/{module}.py")
 manifest = json.loads((ROOT / "benchmarks/history.json").read_text(encoding="utf-8"))
 manifest["files"] = {name: manifest["files"][name][:count]
@@ -61,7 +61,7 @@ cell(f"manifest = {manifest!r}\n"
      hidden=True)
 
 cell('''output = work / "dsc-both-results.json"
-report = dict(protocol="DSC Core 0.7.0 / byte controls, GPT-2 and validation target",
+report = dict(protocol="DSC Core 0.8.0 / byte controls, GPT-2 and validation target",
               gpu=torch.cuda.get_device_name(0), torch=torch.__version__, manifest=manifest,
               controls=None, gpt2=None, target=None, errors=[])
 

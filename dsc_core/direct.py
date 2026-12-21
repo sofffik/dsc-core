@@ -38,7 +38,8 @@ def _direct_step(model, lr):
     normalization gradients. Only the materialization of dense dW is skipped.
     """
     layers, head, embedding = _projections(model)
-    matrices = [*layers, head]
+    # Consume the large vocabulary gradient first so it can be freed early.
+    matrices = [head, *layers]
     handles = []
     pending = {}
 
@@ -54,9 +55,12 @@ def _direct_step(model, lr):
         x = inputs[0].detach()
 
         def save(grad):
-            if module in pending:
+            nonlocal x
+            if module in pending or x is None:
                 raise RuntimeError("direct expects one forward per update")
             pending[module] = (x, grad.detach().flatten(0, 1))
+            # An output hook can outlive the backward pass through the loss.
+            x = None
 
         output.register_hook(save)
         return output
@@ -66,16 +70,17 @@ def _direct_step(model, lr):
         if len(pending) != len(matrices) + 1:
             raise RuntimeError("incomplete GPT-2 backward pass")
         # Reduce repeated IDs before touching the embedding matrix.
-        ids, grad = pending[embedding]
+        ids, grad = pending.pop(embedding)
         unique, indices = torch.unique(ids.reshape(-1), return_inverse=True)
         contributions = grad.new_zeros((len(unique), grad.shape[1]))
         contributions.index_add_(0, indices, grad)
         for layer in matrices:
-            x, dy = pending[layer]
+            x, dy = pending.pop(layer)
             x = x.flatten(0, 1)
             # HF Conv1D stores [in, out]. The LM head stores [out, in].
             left, right = (dy.T, x) if layer is head else (x.T, dy)
             layer.weight.addmm_(left, right, alpha=-lr)
+            del x, dy, left, right
         embedding.weight.index_add_(0, unique, contributions, alpha=-lr)
         for p in model.parameters():
             if p.grad is not None:

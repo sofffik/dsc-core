@@ -2,6 +2,11 @@ name: Pretrained GPT-2
 
 on:
   workflow_dispatch:
+    inputs:
+      long_run:
+        description: Run 100 CPU steps per method instead of the four-step check
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -11,6 +16,13 @@ on:
       - 'dsc_core/sgd.py'
       - 'dsc_core/direct.py'
       - 'benchmarks/check_gpt_speed.py'
+      - 'benchmarks/check_gpt_long.py'
+      - 'dsc_core/cli.py'
+      - 'dsc_core/review.py'
+      - 'dsc_core/model.py'
+      - 'dsc_core/scoring.py'
+      - 'dsc_core/training.py'
+      - 'dsc_core/torch_backend.py'
       - 'benchmarks/check_order.py'
       - 'benchmarks/gpt-*-cpu.json'
       - 'dsc_core/gpt_checkpoint.py'
@@ -30,7 +42,7 @@ jobs:
   compare:
     name: GPT-2 loss, gradients and paired updates
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       OPENBLAS_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -60,6 +72,7 @@ jobs:
           python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-cpu.json
           python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-private-cpu.json
           python benchmarks/gpt_steady.py --check benchmarks/gpt-direct-warm-cpu.json
+          python benchmarks/check_gpt_long.py benchmarks/gpt-long-cpu.json
       - name: Preview example files using only the tokenizer
         run: |
           python -I -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir "$RUNNER_TEMP/gpt2" --plan-only --download
@@ -76,7 +89,7 @@ jobs:
           options=(--model-dir "$RUNNER_TEMP/gpt2" --threads 4 --batch-size 2 --max-steps 2)
           python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --plan-only > preview.json
           python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto --update in-backward --private-weights -o "$RUNNER_TEMP/reference" > reference.json
-          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto --update direct --private-weights -o "$RUNNER_TEMP/tuned" > actual.json
+          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto --update auto --private-weights -o "$RUNNER_TEMP/tuned" > actual.json
           test -s "$RUNNER_TEMP/tuned/model.safetensors"
           python - <<'PY'
           import json
@@ -88,6 +101,8 @@ jobs:
           ref = json.load(open("reference.json"))
           assert plan["ordered_encoded"] == 4 and plan["auto_encoded"] == fit["encoded"] == 2
           assert plan["targets"] == fit["targets"] == 64
+          assert fit["requested_update"] == "auto" and fit["optimizer"] == "sgd"
+          assert fit["factor_bytes"] <= fit["largest_gradient_bytes"]
           assert fit["update"] == "direct" and fit["private_weights"] and fit["tokens_per_s"] > 0
           assert fit["peak_rss_bytes"] > 0 and fit["peak_cuda_bytes"] is None
           assert ref["update"] == "in-backward" and ref["private_weights"]
@@ -120,3 +135,12 @@ jobs:
             cat speed-summary.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Train on distinct inputs and measure held-out loss for SGD and AdamW
+        shell: bash
+        env:
+          LONG_RUN: ${{ inputs.long_run }}
+        run: |
+          options=(--smoke)
+          if [[ "$LONG_RUN" == "true" ]]; then options=(); fi
+          python benchmarks/gpt_long.py --model-dir "$RUNNER_TEMP/gpt2" "${options[@]}" > live-long.json
+          python benchmarks/check_gpt_long.py live-long.json "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,4 +1,4 @@
-# DSC Core 0.7.0
+# DSC Core 0.8.0
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
@@ -10,21 +10,29 @@ This standalone Python project includes a small neural network, a command-line i
 
 ## Fine-tune GPT-2 on your own files
 
-**New in 0.7.0.** [Direct CPU updates](docs/GPT2.md#direct-matrix-updates-on-cpu) can speed up training even when every example is different. DSC uses the inputs and output gradients to update weights directly, saving a large temporary matrix for each projection. Ordinary SGD remains the default.
+**New in 0.8.0.** Try [automatic update selection](docs/GPT2.md#choose-an-update-and-optimizer) with `--update auto`. For short CPU batches, DSC can update large matrices directly even when every example is different. For larger batches it can release gradients one at a time. The choice uses estimated memory and model compatibility. It leaves the training order alone.
+
+Ordinary SGD is still the default. To train with PyTorch AdamW, add `--optimizer adamw`. AdamW keeps two extra arrays for every trainable parameter and can change the model's predictions. It always uses standard updates. The command saves the model and tokenizer. A new run starts a fresh optimizer.
 
 [Preview your files on CPU](docs/GPT2.md#preview-batch-order-on-cpu) to see whether grouping nearby examples would reduce repeated work. The preview needs only the GPT-2 tokenizer. The training command downloads the remaining public checkpoint files (about 523 MiB) and saves your updated model and tokenizer to a new directory.
 
 ```sh
 python -m pip install ".[gpt2]"
 python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --max-steps 6 --plan-only
-python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --threads 4 --update direct --private-weights --max-steps 6 -o ../tuned-gpt2
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --threads 4 --update auto --private-weights --max-steps 6 -o ../tuned-gpt2
 ```
 
 Replace the examples with related versions of your own UTF-8 files. If `suggested_batching` is `auto`, try adding `--batching auto` to the training command. It can move examples between nearby updates, so check quality on separate data. The default preserves update order. Training runs locally.
 
 ### What the tests found
 
-After one warm-up step, the new CPU implementation processed **196 target tokens/s** on unique Python fragments. The previous in-backward update reached 168 tokens/s and plain PyTorch reached 140 tokens/s. Direct updates finished first in all six matched trials on this host. We timed two updates per trial with GPT-2 and four CPU threads. [See the measurements](benchmarks/gpt-direct-warm-cpu.json) and [repeat the test](benchmarks/README.md#version-070-direct-cpu-updates).
+With 800 different inputs, automatic SGD selected direct updates. On this CPU it finished 100 steps in **60.14 seconds** versus **87.95 seconds** for ordinary PyTorch SGD. Training took 31.6% less time and peak process memory fell 20.6%. Both models made the same top prediction at all 512 test positions.
+
+AdamW gave the lowest final test loss in this run. It took 95.36 seconds and used 2,788 MiB of peak memory compared with 1,457 MiB for automatic SGD. The results cover one run per method with short contexts. [See the learning curves, timing and limitations](docs/GPT2.md#training-for-100-steps) or [repeat the comparison](benchmarks/README.md#version-080-training-for-100-steps).
+
+### Earlier short runs in 0.7.0
+
+After one warm-up step, direct CPU updates processed **196 target tokens/s** on unique Python fragments. The previous in-backward update reached 168 tokens/s and plain PyTorch reached 140 tokens/s. Direct updates finished first in all six matched trials on this host. We timed two updates per trial with GPT-2 and four CPU threads. [See the measurements](benchmarks/gpt-direct-warm-cpu.json) and [repeat the test](benchmarks/README.md#version-070-direct-cpu-updates).
 
 **Short jobs include the first write to the checkpoint weights.** With the original file mapping, direct training took 10–14% longer than 0.6.0 and used 21–22% less peak memory. The example uses `--private-weights` to make a writable copy up front. On four steps of different Python inputs, with the copy timed for every method, median training times were 3.27 seconds for direct, 5.51 for in-backward and 3.88 for PyTorch. These are short CPU trials. [See both workloads and peak memory](docs/GPT2.md#short-jobs-including-the-first-update).
 

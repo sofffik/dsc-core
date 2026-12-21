@@ -11,7 +11,7 @@ except ModuleNotFoundError as exc:
     torch = None
 else:
     from dsc_core.causal import causal_loss
-    from dsc_core.sgd import sgd_step
+    from dsc_core.sgd import select_update, sgd_step
     from dsc_core.tune_gpt2 import fine_tune
 
 
@@ -33,6 +33,40 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(self.state(), before)
         self.assertIs(self.model.transformer.wte.weight, self.model.lm_head.weight)
         self.assertTrue(all(p.grad is None for p in self.model.parameters()))
+
+    def test_auto_uses_configured_batch_and_preserves_every_target(self):
+        # Two small blocks, each with four projections, one tied LM head.
+        per_token = 4 * (2 * (64 + 32 + 80 + 80) + 48 + 16) + 8
+        for size, length, update in ((1, 1, "direct"), (2, 3, "in-backward")):
+            with self.subTest(size=size, length=length):
+                before = self.state()
+                ref = copy.deepcopy(self.model)
+                inputs = [[1, 1, 1, 3, 4], [1, 1, 1, 7, 8]]
+                opts = dict(batch_size=size, length=length, lr=0.002)
+                result = fine_tune(self.model, inputs, update="auto", **opts)
+                expected = fine_tune(ref, inputs, update=update, **opts)
+                self.assertEqual(result["requested_update"], "auto")
+                self.assertEqual(result["update"], update)
+                self.assertEqual(result["factor_bytes"], per_token * size * length)
+                self.assertEqual(result["largest_gradient_bytes"], 16 * 64 * 4)
+                self.assertEqual(result["targets"], 8)
+                self.assertEqual(result["mean_nll"], expected["mean_nll"])
+                for a, b in zip(self.model.parameters(), ref.parameters(), strict=True):
+                    torch.testing.assert_close(a, b, atol=0, rtol=0)
+                self.assert_restored(before)
+
+    def test_auto_fallback_and_explicit_choice(self):
+        before = self.state()
+        selection = select_update(self.model, "direct", "sgd", 8, 8)
+        self.assertEqual(selection["update"], "direct")
+        self.assertEqual(selection["update_reason"], "explicit")
+        self.assert_restored(before)
+        self.model.lm_head.weight.requires_grad_(False)
+        before = self.state()
+        choice = select_update(self.model, "auto", "sgd", 1, 1)
+        self.assertEqual(choice["update"], "standard")
+        self.assertEqual(choice["update_reason"], "unsupported_model")
+        self.assert_restored(before)
 
     def test_every_parameter_after_multiple_updates(self):
         # The first four windows have repeated token IDs within rows and equal

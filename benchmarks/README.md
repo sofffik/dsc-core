@@ -14,6 +14,27 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.8.0 training for 100 steps
+
+Check the [saved Linux CPU report](gpt-long-cpu.json) with just Python. The checker verifies the training protocol, the shared input digest, the ordered checkpoints, the per-step SGD losses and the held-out losses. It computes the first measured target hit and includes the time spent on all validation checks through that hit.
+
+```sh
+python benchmarks/check_gpt_long.py benchmarks/gpt-long-cpu.json
+python benchmarks/plot_gpt_long.py > long.svg
+```
+
+To repeat the measurement, start in the source checkout on Linux. The benchmark downloads the pinned public GPT-2 model if needed. Its input files are part of this project. No MLCodec checkout or GPU is needed.
+
+```sh
+python -m pip install ".[gpt2]"
+python benchmarks/gpt_long.py --model-dir ../gpt2-local --download > long.json
+python benchmarks/check_gpt_long.py long.json
+```
+
+For a quick pipeline check, pass `--smoke` to both commands that handle the report. This runs four steps per method. The full checker rejects these shorter measurements. On GitHub, [Pretrained GPT-2](https://github.com/sofffik/dsc-core/actions/workflows/gpt2.yml) checks the saved measurements and runs the short version on relevant pushes. Choose **Run workflow** and enable **long_run** to repeat the full CPU benchmark.
+
+The protocol runs each method in its own process, sequentially. It uses the same 800 distinct 16-token inputs in the same order, then checks a separate 512-target file after the final step. The three SGD paths should agree numerically. AdamW has its own learning dynamics. See [how to interpret the results](../docs/GPT2.md#training-for-100-steps).
+
 ## Version 0.7.0 direct CPU updates
 
 The [warm comparison](gpt-direct-warm-cpu.json) uses six rotations of three methods on unique Python inputs. The [fresh-process comparison](gpt-direct-cpu.json) includes the first update, reports peak process memory and checks time to a fixed validation target on two workloads. A [second fresh-process experiment](gpt-direct-private-cpu.json) charges each method for copying its weights before training. [Read the protocol and limits](../docs/GPT2.md#direct-matrix-updates-on-cpu). The following commands need only Python.

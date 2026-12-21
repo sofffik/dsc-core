@@ -21,7 +21,9 @@ Pass related versions together. Check `extra_rows_avoided` to see how many more 
 
 ## Fine-tuning when every passage is different
 
-Suppose you have one copy of each help article or source file. There may be little for the batch planner to share. With [GPT-2 on CPU](GPT2.md#direct-matrix-updates-on-cpu), you can still try `--update direct`. The trainer uses the numbers already available during training to update large weight matrices. It avoids making a separate full-size table of changes for each of those matrices.
+Suppose you have one copy of each help article or source file. There may be little for the batch planner to share. With [GPT-2 on CPU](GPT2.md#choose-an-update-and-optimizer), try `--update auto`. When the temporary inputs and gradients are small, the trainer can use them to update large weight matrices directly. It avoids making a separate full-size table of changes for each matrix. When the temporary data would be large, it can instead update one parameter at a time.
+
+Read `update` in the output to see what ran and `update_reason` to learn why. If your training already relies on AdamW, use `--optimizer adamw` to keep that choice. Automatic update selection keeps AdamW on the standard PyTorch path. Each new run starts with fresh optimizer state.
 
 For a short job, the first change to weights loaded from disk can take much of the time. Try `--private-weights` if you have room in RAM for a temporary copy. Compare `train_s` and `peak_rss_bytes` with and without the flag, starting from the same checkpoint. Compare the resulting models on files held out of training. These options affect fine-tuning speed. They do not speed up text generation.
 

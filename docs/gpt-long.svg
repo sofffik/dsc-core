@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 438" role="img">
+<title>GPT-2 small on 800 unique inputs, four CPU threads</title>
+<desc>Training throughput by method and validation loss by step. The table below provides final numbers for each run.</desc>
+<rect width="1080" height="438" fill="#f7fafb"/>
+<g font-family="DejaVu Sans, sans-serif">
+<text x="32" y="40" font-size="24" fill="#142c42" font-weight="700" text-anchor="start">GPT-2 small    /    100 updates on 800 unique inputs</text>
+<text x="32" y="72" font-size="16" fill="#4c6478" font-weight="400" text-anchor="start">Four CPU threads   ·   12,800 training targets per method   ·   One run per method</text>
+<text x="32" y="123" font-size="20" fill="#142c42" font-weight="700" text-anchor="start">Training throughput</text>
+<text x="32" y="149" font-size="15" fill="#4c6478" font-weight="400" text-anchor="start">Target tokens per second  ·  Higher is faster</text>
+<text x="558" y="123" font-size="20" fill="#142c42" font-weight="700" text-anchor="start">Validation loss</text>
+<text x="558" y="149" font-size="15" fill="#4c6478" font-weight="400" text-anchor="start">Nats per token  ·  Lower is better</text>
+<text x="32" y="200" font-size="15" fill="#142c42" font-weight="700" text-anchor="start">PyTorch SGD</text>
+<rect x="162" y="184" width="181" height="22" rx="3" fill="#4c6478"/>
+<text x="354" y="200" font-size="16" fill="#4c6478" font-weight="700" text-anchor="start">145.5</text>
+<text x="32" y="246" font-size="15" fill="#142c42" font-weight="700" text-anchor="start">In-backward</text>
+<rect x="162" y="230" width="181" height="22" rx="3" fill="#4c6478"/>
+<text x="354" y="246" font-size="16" fill="#4c6478" font-weight="700" text-anchor="start">145.8</text>
+<text x="32" y="292" font-size="15" fill="#142c42" font-weight="700" text-anchor="start">Auto SGD</text>
+<rect x="162" y="276" width="264" height="22" rx="3" fill="#007968"/>
+<text x="437" y="292" font-size="16" fill="#007968" font-weight="700" text-anchor="start">212.9</text>
+<text x="32" y="338" font-size="15" fill="#142c42" font-weight="700" text-anchor="start">AdamW</text>
+<rect x="162" y="322" width="166" height="22" rx="3" fill="#b84716"/>
+<text x="339" y="338" font-size="16" fill="#b84716" font-weight="700" text-anchor="start">134.2</text>
+<text x="598" y="181" font-size="14" fill="#4c6478" font-weight="400" text-anchor="end">5.00</text>
+<path d="M610 176H1030" stroke="#cfdae2"/>
+<text x="598" y="221" font-size="14" fill="#4c6478" font-weight="400" text-anchor="end">4.55</text>
+<path d="M610 216H1030" stroke="#cfdae2"/>
+<text x="598" y="261" font-size="14" fill="#4c6478" font-weight="400" text-anchor="end">4.10</text>
+<path d="M610 256H1030" stroke="#cfdae2"/>
+<text x="598" y="301" font-size="14" fill="#4c6478" font-weight="400" text-anchor="end">3.65</text>
+<path d="M610 296H1030" stroke="#cfdae2"/>
+<text x="598" y="341" font-size="14" fill="#4c6478" font-weight="400" text-anchor="end">3.20</text>
+<path d="M610 336H1030" stroke="#cfdae2"/>
+<text x="610" y="361" font-size="14" fill="#4c6478" font-weight="400" text-anchor="middle">0</text>
+<text x="694" y="361" font-size="14" fill="#4c6478" font-weight="400" text-anchor="middle">20</text>
+<text x="778" y="361" font-size="14" fill="#4c6478" font-weight="400" text-anchor="middle">40</text>
+<text x="862" y="361" font-size="14" fill="#4c6478" font-weight="400" text-anchor="middle">60</text>
+<text x="946" y="361" font-size="14" fill="#4c6478" font-weight="400" text-anchor="middle">80</text>
+<text x="1030" y="361" font-size="14" fill="#4c6478" font-weight="400" text-anchor="middle">100</text>
+<text x="820" y="383" font-size="14" fill="#4c6478" font-weight="400" text-anchor="middle">Training step</text>
+<polyline points="610,183.9 652,220.0 694,241.8 736,250.6 778,254.4 820,256.6 862,258.6 904,260.1 946,262.1 988,263.3 1030,264.8" fill="none" stroke="#007968" stroke-width="3"/>
+<circle cx="610" cy="183.9" r="3.6" fill="#007968"/>
+<circle cx="652" cy="220.0" r="3.6" fill="#007968"/>
+<circle cx="694" cy="241.8" r="3.6" fill="#007968"/>
+<circle cx="736" cy="250.6" r="3.6" fill="#007968"/>
+<circle cx="778" cy="254.4" r="3.6" fill="#007968"/>
+<circle cx="820" cy="256.6" r="3.6" fill="#007968"/>
+<circle cx="862" cy="258.6" r="3.6" fill="#007968"/>
+<circle cx="904" cy="260.1" r="3.6" fill="#007968"/>
+<circle cx="946" cy="262.1" r="3.6" fill="#007968"/>
+<circle cx="988" cy="263.3" r="3.6" fill="#007968"/>
+<circle cx="1030" cy="264.8" r="3.6" fill="#007968"/>
+<polyline points="610,183.9 652,287.8 694,305.3 736,309.1 778,314.8 820,316.5 862,316.0 904,319.9 946,320.9 988,321.5 1030,321.2" fill="none" stroke="#b84716" stroke-width="3"/>
+<circle cx="610" cy="183.9" r="3.6" fill="#b84716"/>
+<circle cx="652" cy="287.8" r="3.6" fill="#b84716"/>
+<circle cx="694" cy="305.3" r="3.6" fill="#b84716"/>
+<circle cx="736" cy="309.1" r="3.6" fill="#b84716"/>
+<circle cx="778" cy="314.8" r="3.6" fill="#b84716"/>
+<circle cx="820" cy="316.5" r="3.6" fill="#b84716"/>
+<circle cx="862" cy="316.0" r="3.6" fill="#b84716"/>
+<circle cx="904" cy="319.9" r="3.6" fill="#b84716"/>
+<circle cx="946" cy="320.9" r="3.6" fill="#b84716"/>
+<circle cx="988" cy="321.5" r="3.6" fill="#b84716"/>
+<circle cx="1030" cy="321.2" r="3.6" fill="#b84716"/>
+<text x="32" y="412" font-size="15" fill="#4c6478" font-weight="400" text-anchor="start">Validation used 512 held-out targets every 10 steps.</text>
+<text x="610" y="412" font-size="15" fill="#007968" font-weight="700" text-anchor="start">Auto SGD</text>
+<text x="728" y="412" font-size="15" fill="#b84716" font-weight="700" text-anchor="start">AdamW</text>
+</g>
+</svg>

@@ -12,7 +12,7 @@ import torch
 from .batching import encoded_rows, plan_batches
 from .causal import causal_loss
 from .gpt_checkpoint import checkpoint
-from .sgd import sgd_step
+from .sgd import resolve_weight_decay, select_update, training_step
 
 
 def positive(value, name):
@@ -93,8 +93,8 @@ def preview(sequences, *, batch_size, length, epochs=1, max_steps=None,
 
 def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
               method="adaptive", max_steps=None, batching="ordered", lookahead=8,
-              update="standard"):
-    """Apply SGD in place. Auto can change which examples train together."""
+              update="standard", optimizer="sgd", weight_decay=None):
+    """Train in place. Only automatic batching can change the order of examples."""
     if not math.isfinite(lr) or lr <= 0:
         raise ValueError("lr must be finite and positive")
     if method not in ("adaptive", "baseline", "grouped"):
@@ -104,10 +104,12 @@ def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
     if length > getattr(getattr(model, "config", None), "n_positions", math.inf):
         raise ValueError("context exceeds the model position limit")
     sequences = list(sequences)
+    decay = resolve_weight_decay(optimizer, weight_decay)
     model.eval()
+    choice = select_update(model, update, optimizer, batch_size, length)
     steps = targets = rows = encoded = 0
     total = 0.0
-    with sgd_step(model, lr, update) as step:
+    with training_step(model, lr, choice["update"], optimizer, decay) as step:
         for tokens in _schedule(sequences, batch_size, length, epochs, max_steps,
                                 method, batching, lookahead):
             loss, count = causal_loss(model, tokens, method)
@@ -115,13 +117,15 @@ def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
             if not math.isfinite(value):
                 raise ArithmeticError("non-finite training loss")
             step(loss)
+            del loss
             steps += 1
             encoded += count
             rows += len(tokens)
             weight = len(tokens) * (tokens.shape[1] - 1)
             total += value * weight
             targets += weight
-    return dict(steps=steps, targets=targets, rows=rows, encoded=encoded,
+    return dict(choice, optimizer=optimizer, weight_decay=decay,
+                steps=steps, targets=targets, rows=rows, encoded=encoded,
                 mean_nll=total / targets, rows_avoided=1 - encoded / rows)
 
 
@@ -133,6 +137,10 @@ def train_files(args):
     lookahead = getattr(args, "lookahead", 8)
     batching = getattr(args, "batching", "ordered")
     update = getattr(args, "update", "standard")
+    optimizer = getattr(args, "optimizer", "sgd")
+    decay = resolve_weight_decay(optimizer, getattr(args, "weight_decay", None))
+    if optimizer == "adamw" and update not in ("standard", "auto"):
+        raise ValueError("AdamW requires --update standard or --update auto")
     private_weights = getattr(args, "private_weights", False)
     if plan_only != (args.output is None):
         raise ValueError("choose either --plan-only or --output")
@@ -188,7 +196,8 @@ def train_files(args):
         with torch.no_grad():
             for param in model.parameters():
                 param.set_(param.clone())
-    result = fine_tune(model, sequences, lr=args.lr, batching=batching, update=update, **options)
+    result = fine_tune(model, sequences, lr=args.lr, batching=batching, update=update,
+                       optimizer=optimizer, weight_decay=decay, **options)
     if args.device == "cuda":
         torch.cuda.synchronize()
     elapsed = perf_counter() - start
@@ -199,7 +208,7 @@ def train_files(args):
     result.update(train_s=elapsed, tokens_per_s=result["targets"] / elapsed,
                   peak_rss_bytes=rss,
                   peak_cuda_bytes=torch.cuda.max_memory_allocated() if args.device == "cuda" else None,
-                  update=update, private_weights=private_weights, method=args.method, device=args.device,
+                  private_weights=private_weights, method=args.method, device=args.device,
                   batching=batching, lookahead=lookahead,
                   output=str(args.output), files=len(args.files))
     with torch.no_grad():
@@ -222,11 +231,15 @@ def main(argv=None):
     action.add_argument("--plan-only", action="store_true",
                         help="count ordered and auto inputs using the tokenizer alone")
     p.add_argument("--batching", choices=("ordered", "auto"), default="ordered",
-                   help="auto can change the order of SGD examples when it saves encodings")
+                   help="auto can change the order of examples when it saves encodings")
     p.add_argument("--lookahead", type=int, default=8,
                    help="maximum number of adjacent equal-shape batches to plan together")
-    p.add_argument("--update", choices=("standard", "in-backward", "direct"), default="standard",
-                   help="SGD with ordinary gradients, immediate updates or direct CPU matrix updates")
+    p.add_argument("--optimizer", choices=("sgd", "adamw"), default="sgd")
+    p.add_argument("--weight-decay", type=float,
+                   help="AdamW weight decay for all parameters (default 0.01). SGD uses zero")
+    p.add_argument("--update", choices=("standard", "in-backward", "direct", "auto"),
+                   default="standard",
+                   help="auto selects a compatible update based on projected matrix storage")
     p.add_argument("--private-weights", action="store_true",
                    help="copy CPU weights once to reduce first-write overhead, using extra peak RAM")
     p.add_argument("--method", choices=("baseline", "adaptive", "grouped"), default="adaptive")

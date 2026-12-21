@@ -1,5 +1,5 @@
 """Exercise local GPT-2 training and checkpoint reuse with no Hub access."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import math
@@ -20,7 +20,8 @@ except ModuleNotFoundError as exc:
         raise
     torch = None
 else:
-    from dsc_core.tune_gpt2 import fine_tune, main, train_files
+    from dsc_core.causal import causal_loss
+    from dsc_core.tune_gpt2 import chunk_batches, fine_tune, main, train_files
 
 
 @unittest.skipUnless(torch is not None, "install the gpt2 extra")
@@ -85,6 +86,8 @@ class GPT2SaveTests(unittest.TestCase):
         actual = json.loads(output.getvalue())
         self.assertEqual(actual["batching"], "auto")
         self.assertFalse(actual["private_weights"])
+        self.assertEqual(actual["optimizer"], "sgd")
+        self.assertEqual(actual["weight_decay"], 0.0)
         self.assertEqual(actual["update"], "in-backward")
         self.assertAlmostEqual(actual["tokens_per_s"], actual["targets"] / actual["train_s"])
         self.assertIsNone(actual["peak_cuda_bytes"])
@@ -113,6 +116,49 @@ class GPT2SaveTests(unittest.TestCase):
         self.assertIs(restored.lm_head.weight, restored.transformer.wte.weight)
         for p, q in zip(restored.parameters(), reference.parameters(), strict=True):
             torch.testing.assert_close(p, q, atol=1e-5, rtol=0)
+
+    def test_auto_adamw_cli_matches_native_optimizer_across_epochs(self):
+        output = StringIO()
+        folder = self.root / "adamw"
+        with redirect_stdout(output):
+            main([*map(str, self.files), "--model-dir", str(self.start), "--batch-size", "3",
+                  "--length", "4", "--epochs", "2", "--lr", "0.001", "--update", "auto",
+                  "--optimizer", "adamw", "--weight-decay", "0.02", "-o", str(folder)])
+        actual = json.loads(output.getvalue())
+        self.assertEqual(actual["optimizer"], "adamw")
+        self.assertEqual(actual["weight_decay"], 0.02)
+        self.assertEqual(actual["requested_update"], "auto")
+        self.assertEqual(actual["update"], "standard")
+        self.assertEqual(actual["update_reason"], "adamw")
+
+        reference = self.load(self.start).eval()
+        opt = torch.optim.AdamW(reference.parameters(), lr=0.001, weight_decay=0.02, foreach=False)
+        steps = targets = 0
+        for _ in range(2):
+            for batch in chunk_batches(self.ids, batch_size=3, length=4):
+                opt.zero_grad(set_to_none=True)
+                causal_loss(reference, batch)[0].backward()
+                opt.step()
+                steps += 1
+                targets += len(batch) * (batch.shape[1] - 1)
+        self.assertEqual(actual["steps"], steps)
+        self.assertEqual(actual["targets"], targets)
+        restored = self.load(folder)
+        self.assertIs(restored.lm_head.weight, restored.transformer.wte.weight)
+        for p, q in zip(restored.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(p, q, atol=1e-7, rtol=0)
+
+    def test_cli_rejects_incompatible_optimizer_options_without_saving(self):
+        folder = self.root / "invalid"
+        for options in (["--optimizer", "adamw", "--update", "direct"],
+                        ["--optimizer", "adamw", "--update", "in-backward"],
+                        ["--optimizer", "sgd", "--weight-decay", "0.02"]):
+            with self.subTest(options=options), redirect_stderr(StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    main([*map(str, self.files), "--model-dir", str(self.start), *options,
+                          "-o", str(folder)])
+                self.assertEqual(error.exception.code, 2)
+                self.assertFalse(folder.exists())
 
     def test_private_weights_need_cpu_training(self):
         for preview, device in ((True, "cpu"), (False, "cuda")):

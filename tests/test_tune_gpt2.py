@@ -57,6 +57,19 @@ class TuneGPT2Tests(unittest.TestCase):
                 self.assertEqual(Counter(t for row in seen for t in row[1:]),
                                  Counter(t for s in sequences for t in s[1:]))
 
+    def test_auto_uses_standard_sgd_for_other_models(self):
+        model = TinyLM()
+        reference = copy.deepcopy(model)
+        opts = dict(batch_size=2, length=3, lr=0.004)
+        stats = fine_tune(model, self.sequences, update="auto", **opts)
+        default = fine_tune(reference, self.sequences, **opts)
+        self.assertEqual(stats["update"], "standard")
+        self.assertEqual(stats["update_reason"], "unsupported_model")
+        self.assertEqual(stats["mean_nll"], default["mean_nll"])
+        self.assertEqual(default["requested_update"], "standard")
+        for a, b in zip(model.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(a, b, atol=0, rtol=0)
+
     def test_equal_offsets_batched_across_files(self):
         batches = list(chunk_batches(self.sequences, batch_size=4, length=3))
         self.assertEqual(len(batches), 2)

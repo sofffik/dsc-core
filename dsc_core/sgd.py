@@ -1,4 +1,4 @@
-"""Plain SGD for a single dense backward pass per independent update."""
+"""Plain SGD and AdamW for one dense backward pass per update."""
 from contextlib import contextmanager
 import math
 
@@ -58,3 +58,91 @@ def sgd_step(model, lr, update="standard"):
         for handle in handles:
             handle.remove()
         model.zero_grad(set_to_none=True)
+
+
+def resolve_weight_decay(optimizer, weight_decay=None):
+    """Return the effective weight decay for one of the supported optimizers."""
+    if optimizer not in ("sgd", "adamw"):
+        raise ValueError("optimizer must be sgd or adamw")
+    if weight_decay is None:
+        return 0.01 if optimizer == "adamw" else 0.0
+    if not math.isfinite(weight_decay) or weight_decay < 0:
+        raise ValueError("weight_decay must be finite and nonnegative")
+    if optimizer == "sgd" and weight_decay != 0:
+        raise ValueError("nonzero weight_decay requires AdamW")
+    return float(weight_decay)
+
+
+def select_update(model, update, optimizer, batch_size, length):
+    """Choose once per fit. Compare retained factors with one large gradient.
+
+    Use the configured full batch as an upper bound on input positions.
+    This is a storage heuristic, not an estimate of total process memory.
+    """
+    if optimizer not in ("sgd", "adamw"):
+        raise ValueError("optimizer must be sgd or adamw")
+    if update not in ("standard", "in-backward", "direct", "auto"):
+        raise ValueError("invalid update mode")
+    if optimizer == "adamw" and update not in ("standard", "auto"):
+        raise ValueError("AdamW requires standard updates")
+    info = dict(requested_update=update, update=update, update_reason="explicit")
+    if update != "auto":
+        return info
+    if optimizer == "adamw":
+        return dict(info, update="standard", update_reason="adamw")
+    if any(type(n) is not int or n <= 0 for n in (batch_size, length)):
+        raise ValueError("batch_size and length must be positive integers")
+    from .direct import _projections
+    try:
+        layers, head, embedding = _projections(model)
+    except ModuleNotFoundError as exc:
+        if exc.name != "transformers":
+            raise
+        return dict(info, update="standard", update_reason="unsupported_model")
+    except ValueError:
+        return dict(info, update="standard", update_reason="unsupported_model")
+    weights = [m.weight for m in [*layers, head]]
+    # The tied embedding contributes its input IDs and output gradient too.
+    per_token = sum(sum(w.shape) * w.element_size() for w in weights)
+    per_token += 8 + embedding.embedding_dim * embedding.weight.element_size()
+    factors = batch_size * length * per_token
+    largest = max(w.numel() * w.element_size() for w in weights)
+    fits = factors <= largest
+    return dict(info, update="direct" if fits else "in-backward",
+                update_reason="short_context" if fits else "factor_memory",
+                factor_bytes=factors, largest_gradient_bytes=largest)
+
+
+@contextmanager
+def training_step(model, lr, update="standard", optimizer="sgd", weight_decay=None):
+    """Yield step(loss) for one fit with plain SGD or standard AdamW.
+
+    AdamW keeps its moments across steps in this context. A fresh context
+    starts a new optimizer even when the model came from a saved checkpoint.
+    """
+    decay = resolve_weight_decay(optimizer, weight_decay)
+    if optimizer == "sgd":
+        with sgd_step(model, lr, update) as step:
+            yield step
+        return
+    if update != "standard":
+        raise ValueError("AdamW requires standard updates")
+    if not math.isfinite(lr) or lr <= 0:
+        raise ValueError("lr must be finite and positive")
+    params = list(model.parameters())
+    if not any(p.requires_grad for p in params):
+        raise ValueError("model has no trainable parameters")
+    adamw = torch.optim.AdamW(params, lr=lr, weight_decay=decay, foreach=False)
+
+    def step(loss):
+        loss.backward()
+        adamw.step()
+        adamw.zero_grad(set_to_none=True)
+
+    adamw.zero_grad(set_to_none=True)
+    try:
+        yield step
+    finally:
+        adamw.zero_grad(set_to_none=True)
+        # The caller may still hold step after leaving the context.
+        adamw.state.clear()
