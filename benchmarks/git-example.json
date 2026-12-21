@@ -1,0 +1,78 @@
+{
+  "base": "04af0d38cf419e9d14b459e3630a1700256e3fbf",
+  "head": "3224b0b5be27c4b7014838432a7b7e7d6deb6322",
+  "files": [
+    {
+      "path": "README.md",
+      "old_path": "README.md",
+      "status": "M",
+      "computed": 184,
+      "reused": 15284,
+      "mean_loss": 3.9420925781003078
+    },
+    {
+      "path": "benchmarks/README.md",
+      "old_path": "benchmarks/README.md",
+      "status": "M",
+      "computed": 309,
+      "reused": 3420,
+      "mean_loss": 3.6307382973814577
+    },
+    {
+      "path": "benchmarks/bench_dsc_trained.py",
+      "old_path": null,
+      "status": "A",
+      "computed": 8534,
+      "reused": 0,
+      "mean_loss": 2.3036574604022246
+    },
+    {
+      "path": "benchmarks/dsc_trained.csv",
+      "old_path": null,
+      "status": "A",
+      "computed": 13183,
+      "reused": 0,
+      "mean_loss": 6.321853612656363
+    },
+    {
+      "path": "docs/DSC.md",
+      "old_path": "docs/DSC.md",
+      "status": "M",
+      "computed": 3009,
+      "reused": 18395,
+      "mean_loss": 3.6600156439971268
+    },
+    {
+      "path": "docs/DSC.ru.md",
+      "old_path": "docs/DSC.ru.md",
+      "status": "M",
+      "computed": 2686,
+      "reused": 8730,
+      "mean_loss": 6.795721943711261
+    },
+    {
+      "path": "llms-full.txt",
+      "old_path": "llms-full.txt",
+      "status": "M",
+      "computed": 6850,
+      "reused": 334577,
+      "mean_loss": 4.071450626856753
+    },
+    {
+      "path": "tests/test_dsc_trained.py",
+      "old_path": null,
+      "status": "A",
+      "computed": 2096,
+      "reused": 0,
+      "mean_loss": 2.3346469775430623
+    }
+  ],
+  "skipped": [
+    {
+      "path": "MANIFEST.in",
+      "reason": "unsupported file type"
+    }
+  ],
+  "reused": 380406,
+  "computed": 36851
+}

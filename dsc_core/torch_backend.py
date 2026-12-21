@@ -1,0 +1,227 @@
+"""Optional local Transformer and duplicate-aware training for CPU or CUDA.
+
+Every training example is an independent 16-byte context. Positions start at
+zero in each window. No attention, random masks or normalization cross examples.
+"""
+import argparse
+import copy
+import json
+from pathlib import Path
+from time import perf_counter
+
+import numpy as np
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+from .model import WINDOW, _contexts, _byte_ids
+from .scoring import Scorer
+from .training import batches
+
+
+def device_for(name):
+    if name not in ("cpu", "cuda", "auto"):
+        raise ValueError("device must be cpu, cuda or auto")
+    if name == "cuda" and not torch.cuda.is_available():
+        raise ValueError("CUDA was requested but is unavailable in this PyTorch runtime")
+    if name == "auto":
+        name = "cuda" if torch.cuda.is_available() else "cpu"
+    return torch.device(name)
+
+
+class Block(nn.Module):
+    def __init__(self, width, heads):
+        super().__init__()
+        self.heads = heads
+        self.norm = nn.LayerNorm(width)
+        self.qkv = nn.Linear(width, 3 * width, bias=False)
+        self.project = nn.Linear(width, width, bias=False)
+        self.ff = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 4 * width),
+                                nn.GELU(), nn.Linear(4 * width, width))
+
+    def forward(self, state):
+        b, t, d = state.shape
+        qkv = self.qkv(self.norm(state)).view(b, t, 3, self.heads, d // self.heads)
+        q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
+        h = F.scaled_dot_product_attention(q, k, v, is_causal=True, dropout_p=0.0)
+        state = state + self.project(h.transpose(1, 2).reshape(b, t, d))
+        return state + self.ff(state)
+
+
+class ByteTransformer(nn.Module):
+    """Multi-head causal attention inside a fixed, independently scored window."""
+    def __init__(self, width=192, heads=6, layers=3):
+        super().__init__()
+        if any(type(n) is not int or n < 1 for n in (width, heads, layers)) or width % heads:
+            raise ValueError("positive dimensions required, with width divisible by heads")
+        self.config = (width, heads, layers)
+        self.embedding = nn.Embedding(256, width)
+        self.position = nn.Parameter(torch.randn(WINDOW, width) * 0.02)
+        self.blocks = nn.Sequential(*(Block(width, heads) for _ in range(layers)))
+        self.readout = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 256))
+
+    def forward(self, x):
+        if x.ndim != 2 or x.shape[1] != WINDOW:
+            raise ValueError(f"expected rows of {WINDOW} byte IDs")
+        states = self.blocks(self.embedding(x) + self.position)
+        return self.readout(states[:, -1])
+
+
+def batch_loss(model, x, y, method="auto"):
+    """Return original-batch cross entropy and number of encoded rows.
+
+    Deduplication is on the host before transfer. Expanding logits by inverse
+    indices preserves the original label order and gradient multiplicities.
+    """
+    if type(model) is not ByteTransformer:
+        raise TypeError("only the deterministic ByteTransformer is supported")
+    if method not in ("baseline", "grouped", "auto"):
+        raise ValueError("unknown training method")
+    x, y = _contexts(x), _byte_ids(y)
+    if y.shape != (len(x),):
+        raise ValueError("one target per context required")
+    inverse = None
+    if method != "baseline" and (method == "grouped" or len(x) >= 16):
+        keys = x.view(np.dtype((np.void, WINDOW))).ravel()
+        _, keep, idx = np.unique(keys, return_index=True, return_inverse=True)
+        if method == "grouped" or len(keep) * 8 <= len(x) * 7:
+            x = x[keep]
+            inverse = idx.reshape(-1)
+    device = model.position.device
+    logits = model(torch.tensor(x, dtype=torch.long, device=device))
+    if inverse is not None:
+        logits = logits.index_select(0, torch.as_tensor(inverse, dtype=torch.long, device=device))
+    labels = torch.tensor(y, dtype=torch.long, device=device)
+    return F.cross_entropy(logits, labels), len(x)
+
+
+def fit(model, corpus, *, steps=100, batch_size=64, seed=42, method="auto",
+        sampling="random", lr=0.0003):
+    """Fit in place. Pass a fixed initial state and seed to compare methods."""
+    if not np.isfinite(lr) or lr <= 0:
+        raise ValueError("learning rate must be positive")
+    model.train()
+    opt = torch.optim.AdamW(model.parameters(), lr=lr)
+    encoded = 0
+    for x, target in batches(corpus, steps, batch_size, np.random.default_rng(seed), sampling):
+        opt.zero_grad(set_to_none=True)
+        loss, count = batch_loss(model, x, target, method)
+        loss.backward()
+        opt.step()
+        encoded += count
+    opt.zero_grad(set_to_none=True)
+    if not torch.isfinite(loss).item():
+        raise ArithmeticError("non-finite training loss")
+    return {"targets": steps * batch_size, "encoded": encoded, "last_batch_nll": loss.item()}
+
+
+class TorchScorer(Scorer):
+    """A detached snapshot. Recreate after training to use updated weights."""
+    batch_size = 128
+
+    def __init__(self, model):
+        if type(model) is not ByteTransformer:
+            raise TypeError("expected a ByteTransformer")
+        self._network = copy.deepcopy(model).eval().requires_grad_(False)
+        self._previous = None
+
+    @torch.inference_mode()
+    def _predict_rows(self, tokens, rows):
+        samples = tokens[rows[:, None] + np.arange(WINDOW + 1)]
+        ids = torch.as_tensor(samples, device=self._network.position.device, dtype=torch.long)
+        logits = self._network(ids[:, :-1])
+        losses = F.cross_entropy(logits, ids[:, -1], reduction="none")
+        values = losses.double().cpu().numpy()
+        if not np.isfinite(values).all():
+            raise ArithmeticError("non-finite prediction loss")
+        return logits.argmax(1).byte().cpu().numpy(), values
+
+
+def save_transformer(model, path):
+    """Store standard float32 weights as named arrays, with no Python objects."""
+    if type(model) is not ByteTransformer or any(
+            v.dtype != torch.float32 for v in model.state_dict().values()):
+        raise ValueError("expected a float32 ByteTransformer")
+    values = {k: v.detach().cpu().numpy() for k, v in model.state_dict().items()}
+    if not all(np.isfinite(v).all() for v in values.values()):
+        raise ValueError("non-finite weights")
+    with open(path, "xb") as out:
+        np.savez(out, architecture=np.array([1, *model.config]), **values)
+
+
+def load_transformer(path, device="cpu"):
+    """Load a trusted DSC Transformer checkpoint. NumPy predictor files are separate."""
+    with np.load(path, allow_pickle=False) as src:
+        if "architecture" not in src.files:
+            raise ValueError("expected a DSC Transformer checkpoint")
+        shape = src["architecture"]
+        if shape.dtype.kind not in "iu" or shape.shape != (4,) or shape[0] != 1:
+            raise ValueError("unsupported Transformer checkpoint")
+        model = ByteTransformer(*map(int, shape[1:]))
+        ref = model.state_dict()
+        if sorted(src.files) != sorted([*ref, "architecture"]):
+            raise ValueError("unexpected checkpoint fields")
+        state = {}
+        for name, target in ref.items():
+            value = src[name]
+            if value.dtype != np.float32 or value.shape != tuple(target.shape) or not np.isfinite(value).all():
+                raise ValueError(f"invalid weights for {name}")
+            state[name] = torch.from_numpy(value)
+    model.load_state_dict(state)
+    return model.to(device).eval()
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    p.add_argument("--threads", type=int, default=1)
+    commands = p.add_subparsers(dest="action", required=True)
+    train = commands.add_parser("train")
+    train.add_argument("files", nargs="+", type=Path)
+    train.add_argument("--steps", type=int, default=100)
+    train.add_argument("--batch-size", type=int, default=64)
+    train.add_argument("--seed", type=int, default=42)
+    train.add_argument("--method", choices=("baseline", "auto", "grouped"), default="auto")
+    train.add_argument("--sampling", choices=("random", "aligned"), default="random")
+    train.add_argument("-o", "--output", type=Path, required=True)
+    compare = commands.add_parser("compare")
+    compare.add_argument("before", type=Path)
+    compare.add_argument("after", type=Path)
+    compare.add_argument("--model", type=Path, required=True)
+    args = p.parse_args(argv)
+    try:
+        if args.threads < 1:
+            raise ValueError("threads must be positive")
+        torch.set_num_threads(args.threads)
+        device = device_for(args.device)
+        if args.action == "train":
+            if args.output.exists():
+                raise FileExistsError(args.output)
+            torch.manual_seed(args.seed)
+            model = ByteTransformer().to(device)
+            corpus = [path.read_bytes() for path in args.files]
+            start = perf_counter()
+            result = fit(model, corpus, steps=args.steps, batch_size=args.batch_size,
+                         seed=args.seed, method=args.method, sampling=args.sampling)
+            result.update(seconds=perf_counter() - start, output=str(args.output))
+            save_transformer(model, args.output)
+        else:
+            model = load_transformer(args.model, device)
+            session = TorchScorer(model)
+            session.score(args.before.read_bytes())
+            data = args.after.read_bytes()
+            score = session.score(data, "auto")
+            full = session.score(data, "full")
+            diff = float(np.max(np.abs(score.losses - full.losses), initial=0))
+            result = dict(reused=score.reused, computed=score.computed, max_loss_diff=diff,
+                          top1_differences=int(np.count_nonzero(score.predictions != full.predictions)))
+            result["verified"] = result["top1_differences"] == 0 and diff <= 1e-4
+        result.update(device=str(device), parameters=sum(p.numel() for p in model.parameters()))
+        print(json.dumps(result, allow_nan=False))
+        return 0 if result.get("verified", True) else 1
+    except (OSError, ValueError, ArithmeticError) as exc:
+        p.error(str(exc))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

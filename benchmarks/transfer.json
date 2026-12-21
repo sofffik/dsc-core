@@ -1,0 +1,9 @@
+{
+  "path": "src_c/fdli.c",
+  "targets": 30701,
+  "device": "cpu",
+  "transformer_accuracy": 0.31614605387446665,
+  "transformer_nll": 3.3353550564461916,
+  "bigram_accuracy": 0.31054363050063516,
+  "bigram_add_one_nll": 3.491090107629179
+}

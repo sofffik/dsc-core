@@ -1,0 +1,71 @@
+name: DSC Core reuse report
+"on":
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - name: Check out only the trusted base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          # The next step uses the read-only token to fetch a fork's PR ref.
+          persist-credentials: true
+      - name: Fetch the proposed objects without changing the working tree
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          git fetch --quiet --no-tags --depth=1 --no-recurse-submodules origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA" || {
+            echo "The pull request changed. Use the run for its latest revision."
+            exit 1
+          }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install NumPy for the base checkout
+        run: "python -m pip install --only-binary=:all: numpy==2.3.5"
+      - name: Train on the base and score the changed blobs
+        run: |
+          python -I - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, str(Path.cwd()))
+          from dsc_core.review import review
+          from dsc_core.training import train
+
+          corpus = [p.read_bytes() for p in sorted(Path("dsc_core").glob("*.py"))]
+          params = train(corpus, steps=100, seed=42)
+          try:
+              report = review(".", os.environ["BASE_SHA"], os.environ["HEAD_SHA"],
+                              params, max_bytes=250_000)
+          except (OSError, ValueError, ArithmeticError):
+              raise SystemExit("Could not score the revisions.") from None
+
+          files = report["files"]
+          reused, computed = report["reused"], report["computed"]
+          total = reused + computed
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              print("## DSC Core · new-version predictions\n", file=out)
+              print(f"Compared {len(files)} files. Skipped {len(report['skipped'])}.\n", file=out)
+              print(f"Reused {reused:,} positions and computed {computed:,}.\n", file=out)
+              if total:
+                  loss = sum(row["mean_loss"] * (row["reused"] + row["computed"])
+                             for row in files if row["mean_loss"] is not None)
+                  print(f"Mean loss across scored bytes was {loss / total:.4f} nats.\n", file=out)
+              print("These counts exclude training and the first pass over each original.", file=out)
+          PY

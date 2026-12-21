@@ -1,0 +1,73 @@
+# Where DSC Core helps
+
+An editor already processed a long document. You replace one sentence in the middle. Which calculations can the editor keep?
+
+The included model predicts a byte from the 16 bytes just before it. A one-byte substitution can therefore affect a score at the changed byte and the next 16 positions. Farther away, the model sees exactly the same input again. DSC also looks for passages that moved after an insertion or deletion. It accepts a reusable score only when all 16 input bytes and the actual next byte match. It recomputes anything it cannot match.
+
+## Four uses and what exists today
+
+| Where | What you can run | What still needs to be demonstrated |
+| --- | --- | --- |
+| Coding assistant | Compare two source files or keep a scorer open after each save. Check how many predictions were reused. | A code assistant must use this particular score to benefit. There is no code generation or bug detector here. |
+| GitHub pull request | Compare local Git commits. Try the optional read-only workflow in a test repository. | The template was tested locally. Its end-to-end time on hosted Actions has yet to be measured. |
+| Document editor | Send successive drafts through the local stream. A VS Code example displays reused and computed counts on save. | The extension was tested against a simulated editor API and a real Python process. Desktop usability and save latency need a live editor trial. |
+| Local neural network | Train the NumPy predictor or the optional [three-layer PyTorch model](PYTORCH.md). Compare reused predictions with a full pass. | Each different architecture needs a separate proof of what an edit can affect. No GPU or general language-model speedup has been measured. |
+
+## A code edit
+
+Run `dsc-core demo` after installation. Then compare two real versions of a file.
+
+```sh
+dsc-core train dsc_core/model.py dsc_core/scoring.py -o local.npz
+dsc-core compare old.py new.py --model local.npz
+```
+
+The comparison runs five strategies on the revised file. `full` recalculates every position. `prefix` uses results up to the first edit. `ends` keeps a matching suffix too. `local` also searches for matching passages in the middle. `auto` samples up to eight interior windows to decide whether to search. A missed match just costs extra computation. The command runs all five to verify correctness. For regular use, call `Scorer.score` once per version.
+
+The returned arrays map index zero to byte offset 16. An input of 16 bytes or fewer has no complete prediction and returns a null mean loss. Lower mean loss means the model found the observed bytes more predictable. A low score provides no guarantee of correct syntax, factual accuracy or security.
+
+## A document that changes throughout the day
+
+Start `dsc-core stream --model local.npz` once. Send one JSON object per line, using UTF-8. Each line holds a complete revision. Finish with a reset when switching documents.
+
+```jsonl
+{"text":"The first draft will be ready on Monday."}
+{"text":"The first draft will be ready on Thursday."}
+{"reset":true}
+```
+
+Each revision returns the selected strategy, the number of reused and computed positions, and the mean loss. The process holds the previous text and scores in memory. A reset discards them. Keep separate sessions for separate documents. After replacing a model, start a new session. A running scorer takes its own frozen copy of the model.
+
+The [VS Code example](../examples/vscode/README.md) automates this exchange on save. It handles one selected local text file. The [plain Python example](../examples/document.py) needs no editor. It reuses 105 predictions and computes 21 after one word changes.
+
+## A pull request
+
+```sh
+dsc-core review --repo /path/to/checkout --base HEAD~1 --head HEAD --model local.npz
+```
+
+The adapter reads committed Git objects. It leaves uncommitted changes untouched and never imports submitted source code. The report lists paths, skipped files and per-file counts. The default limit is 1,000,000 bytes per blob. Regular UTF-8 source and document formats are selected by an explicit allowlist. Added files have no earlier results. Deleted files have no new targets.
+
+In a [recorded version 0.1 comparison](../benchmarks/git-example.json) between two MLCodec commits, the English DSC document reused **18,395** positions and computed **3,009**. The newly added Python benchmark needed all **8,534** positions. File history makes the difference.
+
+The [GitHub workflow template](../examples/GITHUB.md) prints aggregate statistics in the job summary. Every job trains the example and scores originals again. A high reuse rate alone cannot justify adding this job to CI.
+
+### Keep results between Git commands
+
+```sh
+dsc-core review --model local.npz --cache-dir "$HOME/.cache/dsc-core" --base HEAD~2 --head HEAD~1
+dsc-core review --model local.npz --cache-dir "$HOME/.cache/dsc-core" --base HEAD~1 --head HEAD
+```
+
+A `base` hit restores the previous file’s scores and evaluates changes. A `head` hit returns an already scored version without a neural pass. Only unchanged model weights, byte contents and cache format qualify. Remove the cache directory to clear it or omit `--cache-dir` to disable it. Keep the same checkpoint between invocations.
+
+The default 64 MiB storage budget applies to the entry files, excluding temporary writes and filesystem overhead. Set `--max-cache-mib` to adjust it. Old entries are evicted. Records contain predicted bytes and losses and can reveal information about a file. Keep this directory private and separate it from untrusted code. Checksums can detect corruption. They do not authenticate a cache from another person. The sample hosted workflow leaves disk caching disabled.
+
+## A practical decision
+
+1. Start with a real feature that already uses this model's predictions. Measure a full pass, then measure successive saves in one warm session.
+2. Check both prediction equality and time. Compare against prefix caching. Include the first pass, file transfer, process startup and memory when measuring the whole application.
+3. Use full scoring for a single unseen file. Appends usually suit prefix caching. Test DSC on repeated edits near the beginning or middle with long unchanged sections.
+4. For [training](TRAINING.md), separately measure ordinary random samples, repeated contexts in the same batch and repeated passes over a frozen encoder. They save different work.
+
+The local matcher checks a bounded set of candidate positions. It can miss reusable passages, which increases work. Reusing full-attention outputs, dropout states, absolute positions or results across weight changes requires a different correctness argument.

@@ -1,0 +1,23 @@
+{
+  "name": "dsc-core-local",
+  "displayName": "DSC Core Local",
+  "description": "Count reused and recomputed byte predictions when one local file is saved.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "private": true,
+  "engines": { "vscode": "^1.80.0" },
+  "extensionKind": ["ui"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "dscCore.start", "category": "DSC Core", "title": "Start on Saved File" },
+      { "command": "dscCore.reset", "category": "DSC Core", "title": "Reset Cache" },
+      { "command": "dscCore.stop", "category": "DSC Core", "title": "Stop" }
+    ]
+  },
+  "scripts": { "test": "node --test extension.test.js" }
+}

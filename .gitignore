@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.npz
+build/
+dist/
+.venv/
+.pytest_cache/
+
+!release/example.npz
+!release/transformer.npz

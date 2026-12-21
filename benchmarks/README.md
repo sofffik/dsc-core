@@ -1,0 +1,65 @@
+# How to reproduce the measurements
+
+The package works on its own. Only the experiments below use public MLCodec history. From the DSC Core source root, run the following in a POSIX shell. The first command reads saved measurements and needs no external data.
+
+```sh
+python benchmarks/summary.py
+git clone --branch dev https://github.com/sofffik/mlcodec.git ../mlcodec-history
+python benchmarks/reuse.py --repo ../mlcodec-history > new-reuse.csv
+python benchmarks/quality.py --repo ../mlcodec-history > new-quality.csv
+python benchmarks/cache.py > local-cache-demo.json
+```
+
+Use a full clone. [history.json](history.json) pins 51 blobs across six paths by commit and verifies each SHA-256 digest. The recorded runs used identical verified snapshots via `--snapshots`. To use that option, put each path's raw blobs in `<directory>/<source path>/00.bin`, `01.bin` and so on, newest first. A mismatch stops the run. No data files from the external repository are bundled.
+
+The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
+
+## Version 0.2 measurements
+
+- [reuse.csv](reuse.csv) compares full, prefix, both ends, interior search and automatic matching on 45 adjacent pairs. All predictions must match and per-target losses must agree to 1e-12. Each method starts with the same original. Three repetitions rotate their order. We sum the per-pair median seconds. The small timing model trained for 200 baseline steps on `model.py` only, batch 256, seed 42. Its 22.10% top-1 accuracy reflects this limited training set. The release checkpoints have separate training recipes.
+- [quality.csv](quality.csv) uses the four newest pinned `src_c/fdl4.c` versions and the whole newest `src_c/fdli.c` as validation. Adam runs for 180 steps at 0.01 with 256 examples per step. The seed rotates method order. Five seeds (51 through 55) measure training time to the first validation checkpoint at or below 2.50 nats per byte. Snapshots are taken every ten steps from 100, evaluated after training and excluded from the timer. This threshold was chosen for this dataset. See [training](../docs/TRAINING.md).
+- [cache.json](cache.json) measures full local commands including process startup, model loading and Git reads. A checkpoint trains once outside the timer for 50 steps on `model.py`. Four rounds rotate disabled, fresh disk cache, repeated comparison and next commit. The next-commit cache is primed only by the immediately preceding comparison. Its three hits restored base scores. A large generated text file contributed heavily to this example. OS file caches stay enabled. RSS covers the child Python process. Disk bytes sum entry sizes.
+- [12 steps](transformer-cpu.json) and [36 steps](transformer-cpu-36.json) report separate PyTorch 2.16.0+cpu tests with matched seeds 71, 72 and 73. Validation checks use 512 byte targets. [transfer.json](transfer.json) compares one separately trained Transformer with a bigram model on all 30,701 targets of a held-out C file. See [PyTorch](../docs/PYTORCH.md) for training instructions and device limits.
+
+Reproduce the three-commit example with the public Git history. For the last four commands install PyTorch and train the checkpoint as shown in the [guide](../docs/PYTORCH.md).
+
+```sh
+git -C ../mlcodec-history fetch origin refs/pull/2/head
+python benchmarks/cache.py --repo ../mlcodec-history --prior b87535521cd586ccfe86f1e264264eff62a65266 --base 04af0d38cf419e9d14b459e3630a1700256e3fbf --head 3224b0b5be27c4b7014838432a7b7e7d6deb6322 --repeats 4 > new-cache.json
+python -m unittest discover -s tests -p test_transformer.py
+python benchmarks/transformer.py --repo ../mlcodec-history --steps 12 --device cpu > torch12.json
+python benchmarks/transformer.py --repo ../mlcodec-history --steps 36 --device cpu > torch36.json
+python benchmarks/transfer.py --repo ../mlcodec-history --model transformer.npz > new-transfer.json
+```
+
+## Archived version 0.1 measurements
+
+The following results and commands refer to version 0.1.0. Its training data included source files that changed in version 0.2. Use the original revision `ef738686e190df1939267da16f9cc0739b0eb537` from the bundled Git history to reproduce them.
+
+### Rescoring edits
+
+[edits.csv](edits.csv) covers 45 adjacent pairs. Each original is scored once. The revised file is measured three times per strategy, rotating the order. A warm-up runs on the first pair. Every strategy starts with the same frozen weights and original scores. Times include finding matches, copying, prediction and cache replacement. They exclude training, file access, copying the session handle and checking equivalence.
+
+We add the median time for each pair. Local reuse beat prefix reuse in 45 of 45 pairs. Edit time fell from 4.8391 to 1.4628 seconds. Including the original passes, elapsed time fell from 11.2442 to 7.8679 seconds. All 1,955,834 top-1 predictions matched a full calculation and the absolute difference in per-byte loss was at most 1e-12.
+
+The network trained on four separate DSC Core files (`model.py`, `scoring.py`, `training.py`, `review.py`, UTF-8, LF) for 1,200 baseline Adam steps, batch size 256, seed 42. It predicted the actual next byte correctly 624,332 times (31.92%). A last-byte lookup table fit on the same training files got 575,977 correct (29.45%). Accuracy measures the predictor. The reuse algorithm changes speed while preserving its predictions. The earlier MLCodec example used a different training corpus.
+
+### Training
+
+[training.csv](training.csv) contains three wall and process CPU times per method for every seed. [training-pilot.csv](training-pilot.csv) is the earlier wall-only run. The method order alternates. For each method we sum the per-seed medians of three repeats. Speedup is baseline time divided by reuse time. The repeats use the same three seeds 41, 42 and 43. Each pair checks the final weights and validation loss. Measured time includes sampling, updates and cache construction, excluding validation and input loading.
+
+- **Full training** uses the four latest pinned revisions of `src_c/fdl4.c` with 120 steps of 256 samples, learning rate 0.01 and Adam. The noise control uses the same total number of bytes drawn with seed 0. The comparison is baseline versus auto within a fixed sampler.
+- **Head tuning** starts from a separate model trained on the newest pinned `src_c/ggufq.c` for 120 steps with seed 42. The newest `src_c/fdl4.c` supplies 80,445 positions. Both methods freeze the encoder and use the same shuffled order. The warm-up and initial model training are outside the tuning times.
+- **Validation** uses all scorable positions of the newest pinned `src_c/fdli.c`. It is a separate file from the same project. Similar code may occur across files. No generalization to other projects is assumed.
+
+[Interpret the results](../docs/TRAINING.md) before changing a sampler.
+
+### Local Git example
+
+[git-example.json](git-example.json) records a separate run on two commits in [MLCodec pull request 2](https://github.com/sofffik/mlcodec/pull/2). It counts work, without timing a hosted workflow. Run these commands on an LF checkout to reproduce it.
+
+```sh
+git -C ../mlcodec-history fetch origin refs/pull/2/head
+dsc-core train dsc_core/model.py dsc_core/scoring.py dsc_core/training.py dsc_core/review.py --method baseline --steps 1200 --seed 42 -o check.npz
+dsc-core review --repo ../mlcodec-history --base 04af0d38cf419e9d14b459e3630a1700256e3fbf --head 3224b0b5be27c4b7014838432a7b7e7d6deb6322 --model check.npz
+```
