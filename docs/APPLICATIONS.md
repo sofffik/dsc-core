@@ -19,6 +19,12 @@ Suppose you maintain a program and have several revisions of its source files. B
 
 Pass related versions together. Check `extra_rows_avoided` to see how many more inputs could be shared by rearranging batches. A zero means the current order already does as well as the planner on those files. Keep the default order in that case. If you try automatic grouping, compare validation loss on a different file because changing the order can affect the trained model. Repeated files still carry their full weight in training.
 
+## Fine-tuning when every passage is different
+
+Suppose you have one copy of each help article or source file. There may be little for the batch planner to share. With [GPT-2 on CPU](GPT2.md#direct-matrix-updates-on-cpu), you can still try `--update direct`. The trainer uses the numbers already available during training to update large weight matrices. It avoids making a separate full-size table of changes for each of those matrices.
+
+For a short job, the first change to weights loaded from disk can take much of the time. Try `--private-weights` if you have room in RAM for a temporary copy. Compare `train_s` and `peak_rss_bytes` with and without the flag, starting from the same checkpoint. Compare the resulting models on files held out of training. These options affect fine-tuning speed. They do not speed up text generation.
+
 ## A code edit
 
 Run `dsc-core demo` after installation. Then compare two real versions of a file.

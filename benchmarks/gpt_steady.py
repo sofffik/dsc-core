@@ -13,14 +13,14 @@ import sys
 from time import perf_counter
 from zipimport import zipimporter
 
-from gpt_speed import DIGEST, MODES, OLD
+from gpt_speed import DIGEST, DIRECT_MODES, MODES, OLD, SHA060, V060
 
 
-def old_function(module, name):
-    # Both standalone 0.5.0 modules depend only on torch and the standard library.
-    if hashlib.sha256(OLD.read_bytes()).hexdigest() != DIGEST:
-        raise ValueError("unexpected 0.5.0 wheel")
-    importer = zipimporter(str(OLD) + "/dsc_core")
+def old_function(module, name, control="release"):
+    wheel, digest = (V060, SHA060) if control == "direct" else (OLD, DIGEST)
+    if hashlib.sha256(wheel.read_bytes()).hexdigest() != digest:
+        raise ValueError("unexpected reference wheel")
+    importer = zipimporter(str(wheel) + "/dsc_core")
     spec = importer.find_spec(module)
     loaded = module_from_spec(spec)
     spec.loader.exec_module(loaded)
@@ -28,6 +28,8 @@ def old_function(module, name):
 
 
 def modes_for(control):
+    if control == "direct":
+        return DIRECT_MODES
     if control == "sparse":
         return ["torch", "fast", "sparse"]
     if control != "release":
@@ -49,8 +51,9 @@ def benchmark(folder, threads, control):
     files = [tokenizer.encode(text, verbose=False) for text in corpus()["varied"]]
     inputs = [row for b in chunk_batches(files, 8, 16) if b.shape == (8, 17) for row in b]
     unique = list({tuple(row[:-1].tolist()): row for row in inputs}.values())
-    previous_loss = old_function("causal", "causal_loss")
-    previous_plan = old_function("batching", "plan_batches")
+    previous_loss = old_function("causal", "causal_loss", control)
+    previous_plan = old_function("batching", "plan_batches", control)
+    old_step = old_function("sgd", "sgd_step", control) if control == "direct" else sgd_step
 
     def fit(mode, batches):
         gc.collect()
@@ -59,11 +62,15 @@ def benchmark(folder, threads, control):
             if model.transformer.wte.weight is not model.lm_head.weight:
                 raise ValueError("expected tied GPT-2 weights")
             model.transformer.wte.sparse = True
-        plan = previous_plan if mode == "v050" else plan_batches
-        compute = previous_loss if mode == "v050" else causal_loss
-        update = "in-backward" if mode in ("fast", "sparse") else "standard"
+        reference = mode in ("v050", "v060")
+        plan = previous_plan if reference else plan_batches
+        compute = previous_loss if reference else causal_loss
+        optimizer = old_step if reference else sgd_step
+        update = "in-backward" if mode in ("fast", "sparse", "v060") else "standard"
+        if mode == "direct":
+            update = "direct"
         values = []
-        with sgd_step(model, 5e-5, update) as step:
+        with optimizer(model, 5e-5, update) as step:
             for group in (batches[:1], batches[1:]):
                 start = perf_counter()
                 schedule = group if mode == "torch" else list(plan(group, batching="auto"))
@@ -99,13 +106,15 @@ def benchmark(folder, threads, control):
             print(i, mode, round(trial[mode]["seconds"], 3), file=sys.stderr, flush=True)
         results.append(trial)
     return dict(control=control, threads=threads, torch=torch.__version__, transformers=transformers.__version__,
-                old_wheel_sha256=DIGEST, batch_size=8, length=16, warmup_steps=1,
+                old_wheel_sha256=SHA060 if control == "direct" else DIGEST, batch_size=8, length=16, warmup_steps=1,
                 measured_steps=2, unique_pool=len(unique), trials=results)
 
 
 def check(report):
+    digest = SHA060 if report["control"] == "direct" else DIGEST
+    candidate = "direct" if report["control"] == "direct" else "fast"
     if (type(report["threads"]) is not int or report["threads"] < 1
-            or len(report["trials"]) != 6 or report["old_wheel_sha256"] != DIGEST
+            or len(report["trials"]) != 6 or report["old_wheel_sha256"] != digest
             or [report[k] for k in ("batch_size", "length", "warmup_steps", "measured_steps")]
             != [8, 16, 1, 2] or report["unique_pool"] < 24):
         raise ValueError("unexpected steady-state protocol")
@@ -126,8 +135,8 @@ def check(report):
         s = {key: median(r[key] for r in rows)
              for key in ("planning_s", "forward_s", "backward_and_update_s", "seconds")}
         stats[mode] = dict(s, tokens_per_s=256 / s["seconds"])
-        if mode != "fast":
-            stats[mode]["fast_wins"] = sum(r["fast"]["seconds"] < r[mode]["seconds"]
+        if mode != candidate:
+            stats[mode][candidate + "_wins"] = sum(r[candidate]["seconds"] < r[mode]["seconds"]
                                             for r in report["trials"])
     return stats
 
@@ -137,7 +146,7 @@ if __name__ == "__main__":
     action = cli.add_mutually_exclusive_group(required=True)
     action.add_argument("--model-dir", type=Path)
     action.add_argument("--check", type=Path)
-    cli.add_argument("--control", choices=("release", "sparse"), default="release")
+    cli.add_argument("--control", choices=("release", "sparse", "direct"), default="release")
     cli.add_argument("--threads", type=int, default=4)
     args = cli.parse_args()
     if args.threads < 1:

@@ -9,6 +9,7 @@ on:
       - 'dsc_core/causal.py'
       - 'dsc_core/batching.py'
       - 'dsc_core/sgd.py'
+      - 'dsc_core/direct.py'
       - 'benchmarks/check_gpt_speed.py'
       - 'benchmarks/check_order.py'
       - 'benchmarks/gpt-*-cpu.json'
@@ -56,6 +57,9 @@ jobs:
           python benchmarks/check_gpt_speed.py benchmarks/gpt-speed-cpu.json
           python benchmarks/gpt_steady.py --check benchmarks/gpt-steady-cpu.json
           python benchmarks/gpt_steady.py --check benchmarks/gpt-sparse-cpu.json
+          python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-cpu.json
+          python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-private-cpu.json
+          python benchmarks/gpt_steady.py --check benchmarks/gpt-direct-warm-cpu.json
       - name: Preview example files using only the tokenizer
         run: |
           python -I -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir "$RUNNER_TEMP/gpt2" --plan-only --download
@@ -65,21 +69,54 @@ jobs:
         run: |
           python benchmarks/gpt2.py --model-dir "$RUNNER_TEMP/gpt2" --download --device cpu --steps 2 --batch-size 4 --length 16 --repeats 2 > paired.json
           python benchmarks/check_gpt2.py paired.json | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Compare the preview with a saved two-step auto fit
+      - name: Compare the preview and all saved GPT-2 weights after two updates
         shell: bash
         run: |
           files=(release/before.py dsc_core/model.py release/after.py dsc_core/model.py)
-          options=(--model-dir "$RUNNER_TEMP/gpt2" --batch-size 2 --max-steps 2)
+          options=(--model-dir "$RUNNER_TEMP/gpt2" --threads 4 --batch-size 2 --max-steps 2)
           python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --plan-only > preview.json
-          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto --update in-backward -o "$RUNNER_TEMP/tuned" > actual.json
+          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto --update in-backward --private-weights -o "$RUNNER_TEMP/reference" > reference.json
+          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto --update direct --private-weights -o "$RUNNER_TEMP/tuned" > actual.json
           test -s "$RUNNER_TEMP/tuned/model.safetensors"
           python - <<'PY'
           import json
+          from pathlib import Path
+          import torch
+          from safetensors import safe_open
           plan = json.load(open("preview.json"))
           fit = json.load(open("actual.json"))
+          ref = json.load(open("reference.json"))
           assert plan["ordered_encoded"] == 4 and plan["auto_encoded"] == fit["encoded"] == 2
           assert plan["targets"] == fit["targets"] == 64
-          assert fit["update"] == "in-backward" and fit["tokens_per_s"] > 0
+          assert fit["update"] == "direct" and fit["private_weights"] and fit["tokens_per_s"] > 0
           assert fit["peak_rss_bytes"] > 0 and fit["peak_cuda_bytes"] is None
+          assert ref["update"] == "in-backward" and ref["private_weights"]
+          assert ref["targets"] == fit["targets"] and abs(ref["mean_nll"] - fit["mean_nll"]) < 1e-4
+          def weights(stats):
+              return safe_open(str(Path(stats["output"]) / "model.safetensors"), framework="pt")
+          count, gap = 0, 0.
+          with weights(fit) as actual, weights(ref) as expected:
+              assert set(actual.keys()) == set(expected.keys())
+              for key in actual.keys():
+                  a, b = actual.get_tensor(key), expected.get_tensor(key)
+                  count += a.numel()
+                  for x, y in zip(a.flatten().split(1048576), b.flatten().split(1048576), strict=True):
+                      torch.testing.assert_close(x, y, atol=1e-5, rtol=1e-6)
+                      gap = max(gap, (x - y).abs().max().item())
+          assert count == 124439808
+          print(f"Verified {count:,} saved parameters, maximum absolute difference {gap:.6g}")
           print(f"{fit['tokens_per_s']:.1f} target tokens/s, peak RSS {fit['peak_rss_bytes'] / 2**20:.1f} MiB")
           PY
+      - name: Measure direct SGD on unique inputs against PyTorch and 0.6.0
+        shell: bash
+        run: |
+          python benchmarks/gpt_steady.py --control direct --model-dir "$RUNNER_TEMP/gpt2" --threads 4 > live-direct.json
+          python benchmarks/gpt_steady.py --check live-direct.json | tee speed-summary.json
+          {
+            echo "### GPT-2 on unique inputs after a training warm-up"
+            echo "Six matched trials on this runner. Throughput counts all target tokens."
+            echo
+            echo '```json'
+            cat speed-summary.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

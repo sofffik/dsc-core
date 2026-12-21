@@ -4,6 +4,75 @@ Suppose an update contains eight short passages from related files. If four pass
 
 This optional adapter works with the existing [pretrained GPT-2 small checkpoint](https://huggingface.co/openai-community/gpt2/tree/607a30d783dfa663caf39e06633721c8d4cfcd7e). It uses all 124,439,808 trainable parameters. The byte model and the GPT-2 adapter have different training objectives. GPT-2 predicts the next token at every position, so the adapter keeps all position outputs.
 
+## Direct matrix updates on CPU
+
+When the same input occurs only once, grouping cannot save any model work. Version 0.7.0 changes a different part of training. Take a projection whose input is X and weight is W. Its output is XW. If G is the gradient arriving at the output, the matrix gradient is XᵀG. Plain SGD subtracts the learning rate times this matrix from W. The direct option passes Xᵀ and G straight to PyTorch's `addmm_` operation with a negative learning rate. It skips writing and reading a separate dense weight gradient for every projection.
+
+PyTorch still computes the input gradients. The trainer waits for backward to finish before changing weights. It keeps the input and output gradient of each projection until that update. The output layer and input token embedding share one parameter. The trainer applies the full vocabulary contribution, combines repeated input token IDs and adds their contributions to that same parameter. Biases, normalization parameters and position embeddings receive ordinary SGD updates. No target is dropped.
+
+Run the example from the project root. For a comparison, repeat on the same model and files with `--update in-backward` and a different output directory. Keep the other flags the same.
+
+```sh
+python -m pip install ".[gpt2]"
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --threads 4 --update direct --max-steps 6 -o ../tuned-direct
+```
+
+Use `direct` with the stock GPT-2 language model, tied embeddings, fully trainable CPU float32 or float64 weights and dropout disabled. Leave batching ordered for a speed comparison. You can also combine it with `--batching auto` when inputs repeat. Direct updates alone keep the sample order unchanged.
+
+For a short CPU job, also try adding `--private-weights`. A checkpoint can map its weights directly from a file. The first time training writes to a page, the operating system may need to copy it. A matrix update can trigger many such copies. This option copies the weights into writable memory in one pass before training. The timer includes the copy. Both sets of weights may occupy RAM briefly. Leave the flag off if memory is tight.
+
+The flag works with all three CPU update methods in the command line trainer. The command owns the freshly loaded model and copies the tied parameter once. The Python function `fine_tune` keeps the caller's parameter storage in place. Neither path changes the source checkpoint.
+
+This implementation assumes one complete forward and backward pass per SGD step. It does not support mixed precision, adapters, frozen layers, gradient checkpointing, gradient accumulation across steps, clipping or distributed training. Use the trainer with the original model structure. The context temporarily suppresses autograd for the large matrices and restores the parameter flags and module hooks on exit. An incomplete backward pass fails before the matrix updates start. Reload the checkpoint after an error during an update. The command only saves a successful fit.
+
+### Warm model on unique inputs
+
+We used all 124,439,808 trainable GPT-2 parameters, four CPU threads and float32. Each trial sampled 24 distinct 16-token inputs without replacement from 841 unique Python fragments. All three methods started at the same checkpoint, ran one training step to warm up and timed the next two updates, covering 256 target tokens. Six trials covered all six method orders. All input rows were unique in each trial.
+
+| Method | Median seconds | Target tokens/s | Median backward and update time |
+| --- | ---: | ---: | ---: |
+| Plain PyTorch | 1.834 | 139.6 | 1.255 s |
+| 0.6.0 in-backward | 1.520 | 168.4 | 1.042 s |
+| 0.7.0 direct | 1.306 | 196.0 | 0.803 s |
+
+The direct method finished first in all six trials. Median total time fell 14.1% from 0.6.0 and 28.8% from PyTorch. The direct update's largest absolute training loss difference from PyTorch was below 0.000001. These timings exclude setup, loading, the first update and validation. The columns are separate medians. [Inspect the six trials](../benchmarks/gpt-direct-warm-cpu.json).
+
+The retained factors grow with sequence length and batch size. In particular the output gradient spans the whole vocabulary. These measurements apply to short contexts. They cannot establish savings on long sequences, final model quality, GPU speed or time to convergence.
+
+### Short jobs including the first update
+
+We repeated the [fresh-process protocol](#speed-results-in-060) with the 0.6.0 wheel, the new direct method and plain PyTorch. The training timer includes optimizer setup, batch planning and the first weight update. Initial model loading, tokenization, validation and saving are outside this timer. Each workload used three starting points, with a different method going first each time. Times are medians and memory is the highest process RSS across the three trials. The PyTorch control clears gradients before validation. The two DSC methods encode the same number of input rows and all methods use the same examples in the same order.
+
+With the [original checkpoint storage](../benchmarks/gpt-direct-cpu.json), direct updates took 10.2% longer than 0.6.0 on the Python batches and 13.7% longer on the C revisions. Peak memory fell by 366 and 346 MiB respectively. Direct won one of three timings against 0.6.0 on Python and none on the C revisions. When the first update is a large part of the job, the warm results alone can be misleading.
+
+| Inputs | Update | Training time | Tokens/s | Peak RSS | Time to target |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Different Python inputs, four steps | PyTorch | 7.120 s | 71.91 | 1,879 MiB | 5.864 s |
+| | 0.6.0 in-backward | 4.619 s | 110.86 | 1,654 MiB | 5.473 s |
+| | 0.7.0 direct | 5.088 s | 100.64 | 1,288 MiB | 5.981 s |
+| C revisions, eight steps | PyTorch | 10.494 s | 97.58 | 1,878 MiB | 10.729 s |
+| | 0.6.0 in-backward | 6.510 s | 157.30 | 1,634 MiB | 4.861 s |
+| | 0.7.0 direct | 7.400 s | 138.37 | 1,288 MiB | 7.315 s |
+
+Time to target includes the validation checks up to the first drop of 0.08 nats per token on 256 held-out targets. A run that reaches this threshold early can continue training after the first hit. All methods reached it in all six fits per method. The largest absolute difference in training or validation loss from PyTorch was below 0.000004 and all 1,536 final top predictions matched for direct updates. The same 256 positions were checked repeatedly.
+
+### Short jobs with a writable copy
+
+We ran a [second comparison](../benchmarks/gpt-direct-private-cpu.json) with the same data, model and order. All three methods paid for one copy of the checkpoint parameters inside the training timer. The benchmark applied this preparation to the older wheel as well. Host load could also affect differences between the two tables because the two experiments ran at different times.
+
+| Inputs | Update | Training time | Tokens/s | Peak RSS | Time to target |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Different Python inputs, four steps | PyTorch | 3.881 s | 131.92 | 1,817 MiB | 4.439 s |
+|  | 0.6.0 in-backward | 5.505 s | 93.01 | 1,585 MiB | 7.033 s |
+|  | 0.7.0 direct | 3.266 s | 156.77 | 1,460 MiB | 4.160 s |
+| C revisions, eight steps | PyTorch | 7.694 s | 133.09 | 1,828 MiB | 6.873 s |
+|  | 0.6.0 in-backward | 4.482 s | 228.49 | 1,585 MiB | 3.662 s |
+|  | 0.7.0 direct | 3.401 s | 301.05 | 1,460 MiB | 3.363 s |
+
+Direct beat in-backward in all six fits with the copy. Median training time fell 40.7% on the Python batches and 24.1% on the C revisions. Median time to the early validation target fell 40.8% and 8.2% respectively. Against PyTorch, direct won two of three Python fits and all three C fits. On C revisions both DSC methods also saved work by encoding 85 rows out of 192. All 1,536 final top predictions agreed with PyTorch and the maximum loss difference stayed below 0.000004.
+
+The copy raised the direct method's measured peak by about 172 MiB on both workloads. On a memory-limited system, start with `--update direct` alone. For short CPU runs with more RAM, try `--update direct --private-weights` and compare the time for your whole job. Three short runs cannot predict the size of a gain on a different host. [Reproduce all three experiments](../benchmarks/README.md#version-070-direct-cpu-updates).
+
 ## Measure speed and peak memory
 
 Version 0.6.0 adds an optional way to update the model. With ordinary SGD the model stores the gradients for all its parameters before applying them. With `--update in-backward`, PyTorch updates each parameter and releases its gradient as soon as that gradient is complete. A tied input and output embedding gets one update after both contributions arrive. Even a batch of entirely different examples can use this mode.

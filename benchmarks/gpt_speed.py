@@ -1,4 +1,4 @@
-"""Compare plain PyTorch, the released 0.5.0 wheel and in-backward SGD."""
+"""Compare PyTorch and two consecutive DSC update implementations."""
 import argparse
 import hashlib
 import json
@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 OLD = ROOT / "release/dsc_core-0.5.0-py3-none-any.whl"
 DIGEST = "a06fac4b0f593ead1ce4f07c197174fb4a8f101d7e3aed6078616454922c057e"
 MODES = ["torch", "v050", "fast"]
+V060 = OLD.with_name("dsc_core-0.6.0-py3-none-any.whl")
+SHA060 = "705dd79b016251ab905c8c264551217668fa39db41149829f9430471f14b963e"
+DIRECT_MODES = ["torch", "v060", "direct"]
 DELTA = 0.08
 
 
@@ -26,6 +29,7 @@ def prepare(options):
     from dsc_core.tune_gpt2 import chunk_batches
     from dsc_core.batching import plan_batches
 
+    modes = DIRECT_MODES if options["control"] == "direct" else MODES
     folder = Path(options["model_dir"])
     checkpoint(folder, options["download"])
     tokenizer = GPT2TokenizerFast(tokenizer_file=str(folder / "tokenizer.json"))
@@ -50,7 +54,7 @@ def prepare(options):
             planned = list(plan_batches(data, batching="auto"))
             if sorted(torch.cat(data).tolist()) != sorted(torch.cat(planned).tolist()):
                 raise ValueError("changed training examples")
-            order = MODES if i % 6 < 3 else MODES[::-1]
+            order = modes if i % 6 < 3 else modes[::-1]
             j = i % 3
             rows.append(dict(seed=seed, first=first, order=order[j:] + order[:j],
                              original=torch.stack(data).tolist(), planned=torch.stack(planned).tolist()))
@@ -61,9 +65,12 @@ def prepare(options):
 def fit(request):
     # Import one implementation per fresh process, before the benchmark helpers.
     mode = request["mode"]
-    if mode == "v050" and hashlib.sha256(OLD.read_bytes()).hexdigest() != DIGEST:
-        raise ValueError("unexpected 0.5.0 wheel")
-    sys.path.insert(0, str(OLD if mode == "v050" else ROOT))
+    source = ROOT
+    if mode in ("v050", "v060"):
+        source, digest = (V060, SHA060) if mode == "v060" else (OLD, DIGEST)
+        if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+            raise ValueError("unexpected reference wheel")
+    sys.path.insert(0, str(source))
     from dsc_core.batching import plan_batches
     from dsc_core.causal import causal_loss
     sys.path.insert(0, str(ROOT / "benchmarks"))
@@ -79,14 +86,20 @@ def fit(request):
     # Warm up optimizer imports and read every layer before the timer.
     torch.optim.SGD(model.parameters(), lr=5e-5, foreach=False)
     initial = validate(model, valid)[0].double().mean().item()
-    if mode == "fast":
+    hooked = mode in ("fast", "v060", "direct")
+    if hooked:
         from dsc_core.sgd import sgd_step
     sync(device)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
     start = perf_counter()
-    if mode == "fast":
-        context = sgd_step(model, 5e-5, "in-backward")
+    if request["private_weights"]:
+        # Include the CLI's one-time copy in every arm, even the old wheel.
+        with torch.no_grad():
+            for param in model.parameters():
+                param.set_(param.clone())
+    if hooked:
+        context = sgd_step(model, 5e-5, "direct" if mode == "direct" else "in-backward")
     else:
         optimizer = torch.optim.SGD(model.parameters(), lr=5e-5, foreach=False)
         context = nullcontext()
@@ -99,7 +112,7 @@ def fit(request):
         schedule = list(planned) if mode == "torch" else list(plan_batches(original, batching="auto"))
         planning_s = perf_counter() - t
         for i, batch in enumerate(schedule, 1):
-            if mode != "fast":
+            if not hooked and request["control"] == "release":
                 optimizer.zero_grad(set_to_none=True)
             if mode == "torch":
                 logits = model(input_ids=batch[:, :-1].contiguous().to(device), use_cache=False).logits
@@ -110,11 +123,14 @@ def fit(request):
                 loss, rows = causal_loss(model, batch)
                 encoded += rows
             training.append(loss.detach())
-            if mode == "fast":
+            if hooked:
                 step(loss)
             else:
                 loss.backward()
                 optimizer.step()
+                # Keep validation memory comparable when timing direct SGD.
+                if request["control"] == "direct":
+                    optimizer.zero_grad(set_to_none=True)
             if i % 2 == 0:
                 sync(device)
                 elapsed += perf_counter() - start
@@ -154,23 +170,36 @@ def main():
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--snapshots")
     source.add_argument("--repo")
+    p.add_argument("--control", choices=("release", "direct"), default="release",
+                   help="direct compares torch, 0.6.0 in-backward and direct matrix updates")
+    p.add_argument("--private-weights", action="store_true",
+                   help="copy checkpoint weights to writable memory inside each training timer")
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     args = p.parse_args()
     if min(args.threads, args.repeats) < 1 or args.repeats % 3:
         p.error("use positive threads and a positive multiple of three repeats")
+    if args.control == "direct" and args.device != "cpu":
+        p.error("direct uses CPU only")
+    if args.private_weights and args.control != "direct":
+        p.error("--private-weights requires --control direct")
     args.model_dir = str(args.model_dir.resolve())
     data = worker("prepare", vars(args))
     report = data["report"]
     report.update(device=args.device, threads=args.threads, repeats=args.repeats, batch_size=8,
                   length=16, validation_targets=256, optimizer="SGD", lr=5e-5,
                   dtype="float32", dropout=False, target_delta=DELTA, old_wheel_sha256=DIGEST)
+    modes = MODES
+    if args.control == "direct":
+        modes = DIRECT_MODES
+        report.update(control="direct", old_wheel_sha256=SHA060, private_weights=args.private_weights)
     for name, workload in report["workloads"].items():
         for trial in workload["trials"]:
             inputs = dict(original=trial.pop("original"), planned=trial.pop("planned"),
                           model_dir=args.model_dir, device=args.device, threads=args.threads,
-                          validation=data["validation"])
+                          validation=data["validation"], control=args.control,
+                          private_weights=args.private_weights)
             predictions = {}
             for mode in trial["order"]:
                 fit_data = worker("fit", dict(inputs, mode=mode))
@@ -180,7 +209,7 @@ def main():
                 print(name, trial["seed"], mode, round(last["train_s"], 3),
                       last["encoded"], round(last["validation_nll"], 7),
                       fit_data["peak_rss_bytes"], file=sys.stderr, flush=True)
-            for mode in ("v050", "fast"):
+            for mode in modes[1:]:
                 trial[mode]["top1_changes"] = sum(x != y for x, y in
                     zip(predictions["torch"], predictions[mode], strict=True))
     print(json.dumps(report, indent=2, allow_nan=False))

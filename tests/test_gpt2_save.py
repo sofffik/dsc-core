@@ -84,6 +84,7 @@ class GPT2SaveTests(unittest.TestCase):
                   "--update", "in-backward", "-o", str(folder)])
         actual = json.loads(output.getvalue())
         self.assertEqual(actual["batching"], "auto")
+        self.assertFalse(actual["private_weights"])
         self.assertEqual(actual["update"], "in-backward")
         self.assertAlmostEqual(actual["tokens_per_s"], actual["targets"] / actual["train_s"])
         self.assertIsNone(actual["peak_cuda_bytes"])
@@ -94,6 +95,30 @@ class GPT2SaveTests(unittest.TestCase):
         for key in ("steps", "targets", "rows"):
             self.assertEqual(actual[key], stats[key])
         self.load(folder)
+
+    def test_direct_cli_saved_weights_match_standard_sgd(self):
+        output = StringIO()
+        folder = self.root / "direct"
+        with redirect_stdout(output):
+            main([*map(str, self.files), "--model-dir", str(self.start), "--batch-size", "3",
+                  "--length", "4", "--lr", "0.005", "--update", "direct", "--private-weights",
+                  "-o", str(folder)])
+        actual = json.loads(output.getvalue())
+        self.assertEqual(actual["update"], "direct")
+        self.assertTrue(actual["private_weights"])
+        reference = self.load(self.start)
+        result = fine_tune(reference, self.ids, batch_size=3, length=4, lr=0.005)
+        self.assertEqual(actual["targets"], result["targets"])
+        restored = self.load(folder)
+        self.assertIs(restored.lm_head.weight, restored.transformer.wte.weight)
+        for p, q in zip(restored.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(p, q, atol=1e-5, rtol=0)
+
+    def test_private_weights_need_cpu_training(self):
+        for preview, device in ((True, "cpu"), (False, "cuda")):
+            with self.assertRaisesRegex(ValueError, "private-weights"):
+                train_files(SimpleNamespace(plan_only=preview, private_weights=True, device=device,
+                                           output=None if preview else self.root / "new"))
 
     def test_preview_checks_position_limit_before_any_download(self):
         with patch("dsc_core.tune_gpt2.checkpoint") as download:

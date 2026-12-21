@@ -14,6 +14,30 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.7.0 direct CPU updates
+
+The [warm comparison](gpt-direct-warm-cpu.json) uses six rotations of three methods on unique Python inputs. The [fresh-process comparison](gpt-direct-cpu.json) includes the first update, reports peak process memory and checks time to a fixed validation target on two workloads. A [second fresh-process experiment](gpt-direct-private-cpu.json) charges each method for copying its weights before training. [Read the protocol and limits](../docs/GPT2.md#direct-matrix-updates-on-cpu). The following commands need only Python.
+
+```sh
+python benchmarks/gpt_steady.py --check benchmarks/gpt-direct-warm-cpu.json
+python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-cpu.json
+python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-private-cpu.json
+```
+
+To repeat the experiments, use the Git checkout including the previous wheel under `release/`. The scripts verify its SHA-256 digest before loading 0.6.0. The fresh processes use the pinned history described above. The first command downloads the verified GPT-2 checkpoint if needed. The warm test needs only the checkpoint and the included Python sources.
+
+```sh
+python -m pip install ".[gpt2]"
+python benchmarks/gpt_speed.py --control direct --model-dir ../gpt2-local --download --repo ../mlcodec-history --threads 4 > direct.json
+python benchmarks/check_gpt_speed.py direct.json
+python benchmarks/gpt_speed.py --control direct --private-weights --model-dir ../gpt2-local --repo ../mlcodec-history --threads 4 > private.json
+python benchmarks/check_gpt_speed.py private.json
+python benchmarks/gpt_steady.py --control direct --model-dir ../gpt2-local --threads 4 > warm.json
+python benchmarks/gpt_steady.py --check warm.json
+```
+
+The GPT-2 workflow repeats the warm comparison on a GitHub CPU runner. It checks loss agreement and reports timing without enforcing a speed threshold. Compare methods within a run because host hardware and load vary.
+
 ## Version 0.6.0 speed, memory and time to target
 
 The [speed comparison](gpt-speed-cpu.json) measures GPT-2 in separate processes. A [second experiment](gpt-steady-cpu.json) uses only unique inputs in one Python process, with a training warm-up. Recompute the recorded summaries using only Python.

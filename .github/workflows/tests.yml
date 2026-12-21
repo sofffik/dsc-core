@@ -41,6 +41,9 @@ jobs:
           python benchmarks/check_gpt_speed.py benchmarks/gpt-speed-cpu.json
           python benchmarks/gpt_steady.py --check benchmarks/gpt-steady-cpu.json
           python benchmarks/gpt_steady.py --check benchmarks/gpt-sparse-cpu.json
+          python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-cpu.json
+          python benchmarks/check_gpt_speed.py benchmarks/gpt-direct-private-cpu.json
+          python benchmarks/gpt_steady.py --check benchmarks/gpt-direct-warm-cpu.json
       - name: Install from source with CPU PyTorch
         run: |
           python -m pip install .

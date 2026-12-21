@@ -39,6 +39,52 @@ class SpeedReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_steady(report)
 
+    def test_direct_control(self):
+        report = json.loads((BENCH / "gpt-direct-cpu.json").read_text(encoding="utf-8"))
+        table = check(report)
+        self.assertIn("Direct wins", table)
+        self.assertIn("| varied | v060 |", table)
+        self.assertIn("| history | direct |", table)
+        trials = report["workloads"]["history"]["trials"]
+        result = summarize(report)["history"]["vs_v060"]
+        times = {m: [row[m]["points"][-1]["train_s"] for row in trials] for m in ("v060", "direct")}
+        self.assertEqual(result["wins"], sum(d < v for d, v in zip(times["direct"], times["v060"])))
+        self.assertAlmostEqual(result["speedup"], median(times["v060"]) / median(times["direct"]))
+        for key, value in (("control", "release"), ("control", "unknown"), ("device", "cuda"),
+                           ("private_weights", 1),
+                           ("old_wheel_sha256", self.report["old_wheel_sha256"])):
+            with self.subTest(key=key), patch.dict(report, {key: value}), self.assertRaises(ValueError):
+                summarize(report)
+        trials[0]["direct"]["points"][0]["encoded"] += 1
+        with self.assertRaises(ValueError):
+            summarize(report)
+
+    def test_weight_copy_control_keeps_the_same_workload(self):
+        original = json.loads((BENCH / "gpt-direct-cpu.json").read_text(encoding="utf-8"))
+        copied = json.loads((BENCH / "gpt-direct-private-cpu.json").read_text(encoding="utf-8"))
+        self.assertIs(original["private_weights"], False)
+        self.assertIs(copied["private_weights"], True)
+        self.assertIn("timed weight copy", check(copied))
+        for key in ("threads", "validation_offsets", "revision", "repeats", "old_wheel_sha256"):
+            self.assertEqual(original[key], copied[key])
+        for name, work in original["workloads"].items():
+            runs = copied["workloads"][name]["trials"]
+            for a, b in zip(work["trials"], runs, strict=True):
+                for key in ("first", "seed", "order"):
+                    self.assertEqual(a[key], b[key])
+                for mode in a["order"]:
+                    for x, y in zip(a[mode]["training_nll"], b[mode]["training_nll"], strict=True):
+                        self.assertAlmostEqual(x, y, delta=1e-4)
+
+    def test_direct_warm_control(self):
+        report = json.loads((BENCH / "gpt-direct-warm-cpu.json").read_text(encoding="utf-8"))
+        stats = check_steady(report)
+        self.assertEqual(set(stats), {"torch", "v060", "direct"})
+        self.assertIn("direct_wins", stats["v060"])
+        report["trials"][0]["direct"]["losses"][0] += 0.01
+        with self.assertRaises(ValueError):
+            check_steady(report)
+
     def test_saved_cpu_report(self):
         table = check(self.report)
         for name in ("history", "varied"):

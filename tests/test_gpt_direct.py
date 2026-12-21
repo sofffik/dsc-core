@@ -1,0 +1,102 @@
+"""Exercise direct matrix updates on tiny offline GPT-2 checkpoints."""
+import copy
+import unittest
+
+try:
+    import torch
+    from transformers import GPT2Config, GPT2LMHeadModel
+except ModuleNotFoundError as exc:
+    if exc.name not in ("torch", "transformers"):
+        raise
+    torch = None
+else:
+    from dsc_core.causal import causal_loss
+    from dsc_core.sgd import sgd_step
+    from dsc_core.tune_gpt2 import fine_tune
+
+
+@unittest.skipUnless(torch is not None, "install the gpt2 extra")
+class DirectTests(unittest.TestCase):
+    def setUp(self):
+        torch.manual_seed(711)
+        self.addCleanup(torch.set_num_threads, torch.get_num_threads())
+        torch.set_num_threads(1)
+        cfg = GPT2Config(vocab_size=32, n_positions=8, n_layer=2, n_head=2, n_embd=16)
+        self.model = GPT2LMHeadModel(cfg).eval()
+
+    def state(self):
+        params = [(name, id(p), p.requires_grad) for name, p in self.model.named_parameters()]
+        hooks = [(tuple(m._forward_pre_hooks), tuple(m._forward_hooks)) for m in self.model.modules()]
+        return params, hooks
+
+    def assert_restored(self, before):
+        self.assertEqual(self.state(), before)
+        self.assertIs(self.model.transformer.wte.weight, self.model.lm_head.weight)
+        self.assertTrue(all(p.grad is None for p in self.model.parameters()))
+
+    def test_every_parameter_after_multiple_updates(self):
+        # The first four windows have repeated token IDs within rows and equal
+        # inputs across batches with conflicting final labels. Tails differ in length.
+        examples = [[1, 1, 1, 3, 4, 4], [2, 2, 1, 5, 6],
+                    [1, 1, 1, 7, 8, 9], [2, 2, 1, 9, 8]]
+        for dtype, atol in ((torch.float32, 1e-5), (torch.float64, 1e-10)):
+            for batching, rows in (("ordered", 8), ("auto", 6)):
+                with self.subTest(dtype=dtype, batching=batching):
+                    self.model.to(dtype=dtype)
+                    before = self.state()
+                    reference = copy.deepcopy(self.model)
+                    opts = dict(batch_size=2, length=3, lr=0.005, batching=batching)
+                    expected = fine_tune(reference, examples, update="standard", **opts)
+                    actual = fine_tune(self.model, examples, update="direct", **opts)
+                    self.assert_restored(before)
+                    self.assertEqual(actual["steps"], 4)
+                    self.assertEqual(actual["targets"], 18)
+                    self.assertEqual(actual["encoded"], rows)
+                    self.assertAlmostEqual(actual["mean_nll"], expected["mean_nll"], delta=atol)
+                    for p, q in zip(self.model.parameters(), reference.parameters(), strict=True):
+                        torch.testing.assert_close(p, q, atol=atol, rtol=0)
+
+    def test_validation_inside_step_and_cleanup_after_interruption(self):
+        batch = torch.tensor([[1, 3, 2, 7], [3, 3, 1, 9]])
+        before = self.state()
+        reference = copy.deepcopy(self.model)
+        with sgd_step(reference, 0.002, "standard") as step:
+            step(causal_loss(reference, batch)[0])
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            with sgd_step(self.model, 0.002, "direct") as step:
+                with torch.no_grad():
+                    causal_loss(self.model, batch.flip(1))
+                step(causal_loss(self.model, batch)[0])
+                causal_loss(self.model, batch)
+                raise RuntimeError("interrupted")
+        self.assert_restored(before)
+        for p, q in zip(self.model.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(p, q, atol=1e-5, rtol=0)
+        # Ordinary autograd must still populate all leaf gradients.
+        causal_loss(self.model, batch)[0].backward()
+        self.assertTrue(all(p.grad is not None for p in self.model.parameters()))
+
+    def test_incomplete_backward_cannot_apply_partial_updates(self):
+        before = self.state()
+        original = [p.detach().clone() for p in self.model.parameters()]
+        with self.assertRaises(RuntimeError):
+            with sgd_step(self.model, 0.002, "direct") as step:
+                # Bypass the output projection while still generating gradients
+                # for the transformer blocks and input embedding.
+                hidden = self.model.transformer(input_ids=torch.tensor([[1, 2, 1]]),
+                                                use_cache=False).last_hidden_state
+                step(hidden[..., 0].sum())
+        self.assert_restored(before)
+        for p, q in zip(self.model.parameters(), original, strict=True):
+            torch.testing.assert_close(p, q, atol=0, rtol=0)
+
+    def test_reject_unsupported_models_without_modification(self):
+        untied = copy.deepcopy(self.model)
+        untied.lm_head.weight = torch.nn.Parameter(untied.lm_head.weight.detach().clone())
+        self.model.transformer.h[0].mlp.c_fc.weight.requires_grad_(False)
+        before = self.state()
+        for model in (untied, self.model, torch.nn.Linear(2, 2).eval()):
+            with self.assertRaises(ValueError):
+                with sgd_step(model, 0.01, "direct"):
+                    self.fail("accepted an unsupported model")
+        self.assert_restored(before)

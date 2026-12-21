@@ -133,10 +133,15 @@ def train_files(args):
     lookahead = getattr(args, "lookahead", 8)
     batching = getattr(args, "batching", "ordered")
     update = getattr(args, "update", "standard")
+    private_weights = getattr(args, "private_weights", False)
     if plan_only != (args.output is None):
         raise ValueError("choose either --plan-only or --output")
     if not plan_only and (args.output.exists() or args.output.is_symlink()):
         raise FileExistsError(f"choose a new output directory: {args.output}")
+    if update == "direct" and not plan_only and args.device != "cpu":
+        raise ValueError("direct updates require --device cpu")
+    if private_weights and (plan_only or args.device != "cpu"):
+        raise ValueError("--private-weights requires a CPU training run")
     if not plan_only and args.device == "cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA requested but unavailable")
     positive(args.threads, "threads")
@@ -177,6 +182,12 @@ def train_files(args):
         torch.cuda.synchronize()
         torch.cuda.reset_peak_memory_stats()
     start = perf_counter()
+    if private_weights:
+        # Only rebind storage on this freshly loaded, locally owned model.
+        # parameters() yields the tied embedding and output weight once.
+        with torch.no_grad():
+            for param in model.parameters():
+                param.set_(param.clone())
     result = fine_tune(model, sequences, lr=args.lr, batching=batching, update=update, **options)
     if args.device == "cuda":
         torch.cuda.synchronize()
@@ -188,7 +199,7 @@ def train_files(args):
     result.update(train_s=elapsed, tokens_per_s=result["targets"] / elapsed,
                   peak_rss_bytes=rss,
                   peak_cuda_bytes=torch.cuda.max_memory_allocated() if args.device == "cuda" else None,
-                  update=update, method=args.method, device=args.device,
+                  update=update, private_weights=private_weights, method=args.method, device=args.device,
                   batching=batching, lookahead=lookahead,
                   output=str(args.output), files=len(args.files))
     with torch.no_grad():
@@ -214,8 +225,10 @@ def main(argv=None):
                    help="auto can change the order of SGD examples when it saves encodings")
     p.add_argument("--lookahead", type=int, default=8,
                    help="maximum number of adjacent equal-shape batches to plan together")
-    p.add_argument("--update", choices=("standard", "in-backward"), default="standard",
-                   help="in-backward applies plain SGD and frees each completed gradient immediately")
+    p.add_argument("--update", choices=("standard", "in-backward", "direct"), default="standard",
+                   help="SGD with ordinary gradients, immediate updates or direct CPU matrix updates")
+    p.add_argument("--private-weights", action="store_true",
+                   help="copy CPU weights once to reduce first-write overhead, using extra peak RAM")
     p.add_argument("--method", choices=("baseline", "adaptive", "grouped"), default="adaptive")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     p.add_argument("--batch-size", type=int, default=8)

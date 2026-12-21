@@ -12,9 +12,17 @@ def sgd_step(model, lr, update="standard"):
     In-backward mode requires a single graph without recomputation, gradient
     accumulation across passes, gradient transforms or distributed reducers.
     On backward failure some parameters may already have been updated.
+
+    Direct mode is for stock CPU GPT-2 with tied embeddings. It stages
+    projection inputs and output gradients for one update after backward.
     """
     if not math.isfinite(lr) or lr <= 0:
         raise ValueError("lr must be finite and positive")
+    if update == "direct":
+        from .direct import _direct_step
+        with _direct_step(model, lr) as step:
+            yield step
+        return
     if update not in ("standard", "in-backward"):
         raise ValueError("invalid SGD update mode")
     params = list(model.parameters())  # deduplicates tied weights

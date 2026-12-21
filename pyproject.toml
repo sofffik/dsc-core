@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dsc-core"
-version = "0.6.0"
+version = "0.7.0"
 description = "Reuse local predictions and group exact training inputs for byte models and GPT-2"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -7,10 +7,25 @@ import random
 from statistics import median
 
 MODES = ["torch", "v050", "fast"]
+DIRECT_MODES = ["torch", "v060", "direct"]
 PROTOCOL = dict(revision="607a30d783dfa663caf39e06633721c8d4cfcd7e",
                 old_wheel_sha256="a06fac4b0f593ead1ce4f07c197174fb4a8f101d7e3aed6078616454922c057e",
                 batch_size=8, length=16, validation_targets=256, validation_file="src_c/ggufq.c",
                 optimizer="SGD", lr=5e-5, dtype="float32", dropout=False, target_delta=0.08)
+DIRECT_PROTOCOL = dict(PROTOCOL, device="cpu",
+                       old_wheel_sha256="705dd79b016251ab905c8c264551217668fa39db41149829f9430471f14b963e")
+
+
+def modes_for(report):
+    # The original 0.6.0 reports predate the explicit control field.
+    control = report.get("control", "release")
+    if control == "direct":
+        if type(report.get("private_weights")) is not bool:
+            raise ValueError("specify how checkpoint weights were prepared")
+        return DIRECT_MODES
+    if control == "release" and "private_weights" not in report:
+        return MODES
+    raise ValueError("unknown speed control")
 
 
 def integer(n, minimum=1):
@@ -60,8 +75,11 @@ def peak(fits, key):
 
 def summarize(report):
     """Return validated per-workload medians, maximum memory and paired comparisons."""
+    modes = modes_for(report)
+    _, previous, candidate = modes
+    protocol = DIRECT_PROTOCOL if candidate == "direct" else PROTOCOL
     repeats, offsets = report["repeats"], report["validation_offsets"]
-    if (any(report.get(k) != v for k, v in PROTOCOL.items()) or report["dropout"] is not False
+    if (any(report.get(k) != v for k, v in protocol.items()) or report["dropout"] is not False
             or not integer(repeats) or repeats % 3 or not integer(report["threads"])
             or report["device"] not in ("cpu", "cuda") or len(offsets) != 16
             or not all(integer(x, 0) and x % 17 == 0 for x in offsets)
@@ -73,21 +91,21 @@ def summarize(report):
         trials, size = work["trials"], work["full_batches"]
         if len(trials) != repeats or work["steps"] != steps or not integer(size, steps):
             raise ValueError("invalid sample counts")
-        hits = {mode: [] for mode in MODES}
-        gaps = dict.fromkeys(MODES, 0)
+        hits = {mode: [] for mode in modes}
+        gaps = dict.fromkeys(modes, 0)
         for i, row in enumerate(trials):
             seed = 301 + i
-            order = MODES if i % 6 < 3 else MODES[::-1]
+            order = modes if i % 6 < 3 else modes[::-1]
             j = i % 3
             if (row["seed"] != seed or row["first"] != random.Random(seed).randrange(size - steps + 1)
                     or row["order"] != order[j:] + order[:j]
-                    or not all(isinstance(row.get(m), dict) for m in MODES)):
+                    or not all(isinstance(row.get(m), dict) for m in modes)):
                 raise ValueError("missing or mismatched trial")
             ref = row["torch"]
             if not number(ref["initial_nll"]):
                 raise ValueError("invalid initial validation loss")
             target = ref["initial_nll"] - report["target_delta"]
-            for mode in MODES:
+            for mode in modes:
                 fit = row[mode]
                 hit = audit_fit(fit, mode, steps, target, report["device"] == "cuda")
                 if hit is not None:
@@ -97,12 +115,12 @@ def summarize(report):
                     raise ValueError("loss differs from PyTorch")
                 gaps[mode] = max(gaps[mode], gap)
             if any(a["encoded"] != b["encoded"] for a, b in
-                   zip(row["v050"]["points"], row["fast"]["points"], strict=True)):
+                   zip(row[previous]["points"], row[candidate]["points"], strict=True)):
                 raise ValueError("DSC row counts disagree")
 
         complete = all(len(t) == repeats for t in hits.values())
         summary = output[name] = {}
-        for mode in MODES:
+        for mode in modes:
             fits = [r[mode] for r in trials]
             final = [f["points"][-1] for f in fits]
             seconds = median(p["train_s"] for p in final)
@@ -112,34 +130,42 @@ def summarize(report):
                                  hits=len(hits[mode]), target_s=median(hits[mode]) if complete else None,
                                  encoded=sum(p["encoded"] for p in final), max_loss_gap=gaps[mode],
                                  top1_changes=sum(f.get("top1_changes", 0) for f in fits))
-        for mode in ("torch", "v050"):
-            wins = sum(row["fast"]["points"][-1]["train_s"] < row[mode]["points"][-1]["train_s"]
+        for mode in modes[:-1]:
+            wins = sum(row[candidate]["points"][-1]["train_s"] < row[mode]["points"][-1]["train_s"]
                        for row in trials)
-            summary["vs_" + mode] = dict(wins=wins, speedup=summary[mode]["train_s"] / summary["fast"]["train_s"])
+            ratio = summary[mode]["train_s"] / summary[candidate]["train_s"]
+            summary["vs_" + mode] = dict(wins=wins, speedup=ratio)
     return output
 
 
 def check(report):
     results = summarize(report)
+    modes = modes_for(report)
+    candidate = modes[-1]
     n = report["repeats"]
-    lines = ["## GPT-2 training speed", "",
+    title = "## GPT-2 training speed"
+    if candidate == "direct":
+        title += (" with a timed weight copy for all methods" if report["private_weights"]
+                  else " with the original checkpoint storage")
+    lines = [title, "",
              "Times are medians. Memory is the largest process or CUDA allocation peak across fits. "
              "Time to target includes validation and is shown only for complete workloads.", "",
              "| Data | Method | Train s | Tokens/s | RSS MiB | CUDA MiB | Encoded | Hits | Target s | "
              "Max loss gap | Top-1 changes |",
              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for name, summary in results.items():
-        for mode in MODES:
+        for mode in modes:
             s = summary[mode]
             rss, gpu, target = (f"{s[k]:.3f}" if s[k] is not None else "—"
                                 for k in ("peak_rss_mib", "peak_cuda_mib", "target_s"))
             lines.append(f"| {name} | {mode} | {s['train_s']:.3f} | {s['tokens_per_s']:.2f} | {rss} | {gpu} | "
                          f"{s['encoded']} | {s['hits']}/{n} | {target} | {s['max_loss_gap']:.6g} | "
                          f"{s['top1_changes']}/{256*n} |")
-    lines += ["", "| Data | Reference | Median reference time / median fast time | Fast wins |",
+    lines += ["", f"| Data | Reference | Median reference time / median {candidate} time | "
+              f"{candidate.capitalize()} wins |",
               "| --- | --- | ---: | ---: |"]
     for name, summary in results.items():
-        for mode in ("torch", "v050"):
+        for mode in modes[:-1]:
             c = summary["vs_" + mode]
             lines.append(f"| {name} | {mode} | {c['speedup']:.3f}× | {c['wins']}/{n} |")
     return "\n".join(lines)
