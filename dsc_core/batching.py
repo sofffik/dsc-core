@@ -1,0 +1,96 @@
+"""Bounded batch planning for exact input sharing during causal LM training."""
+from itertools import groupby, islice
+
+import torch
+
+
+def _cost(size, unique, method):
+    if method == "baseline" or (method == "adaptive" and 8 * unique > 7 * size):
+        return size
+    if method not in ("adaptive", "grouped"):
+        raise ValueError("unknown method")
+    return unique
+
+
+def _keys(batch):
+    # Use all input bytes for equality. The final target may differ.
+    return [row.tobytes() for row in batch[:, :-1].numpy()]
+
+
+def encoded_rows(batch, method="adaptive"):
+    """Count the encodings causal_loss would compute for this CPU long batch."""
+    return _cost(len(batch), len(set(_keys(batch))), method)
+
+
+def _pack(groups, width):
+    """Pack repeated inputs together. Fill any spare slots with singletons."""
+    singletons = [g[0] for g in groups if len(g) == 1]
+    cursor = 0
+    order = []
+    for group in groups:
+        if len(group) == 1:
+            continue
+        space = (-len(order)) % width
+        if 0 < space < len(group) and cursor + space <= len(singletons):
+            order.extend(singletons[cursor:cursor + space])
+            cursor += space
+        order.extend(group)
+    order.extend(singletons[cursor:])
+    return order
+
+
+def _plan(block, method):
+    if len(block) == 1 or len(block[0]) == 1:
+        return block
+    width = len(block[0])
+    groups = {}
+    original = 0
+    ids = []
+    for batch in block:
+        keys = _keys(batch)
+        original += _cost(width, len(set(keys)), method)
+        for key in keys:
+            members = groups.setdefault(key, [])
+            members.append(len(ids))
+            ids.append(members[0])
+
+    # Even ideal packing needs one encoding per distinct input.
+    if len(groups) >= original:
+        return block
+
+    best = original
+    order = None
+    # Try stable first occurrence, then larger groups with gap filling.
+    candidates = ([i for g in groups.values() for i in g],
+                  _pack(sorted(groups.values(), key=len, reverse=True), width))
+    for candidate in candidates:
+        cost = 0
+        for start in range(0, len(ids), width):
+            unique = len({ids[i] for i in candidate[start:start + width]})
+            cost += _cost(width, unique, method)
+        if cost < best:
+            order, best = candidate, cost
+    if order is None:
+        return block
+    # Move whole rows, including their own last target. No examples are deleted.
+    return torch.cat(block).index_select(0, torch.tensor(order, device="cpu")).split(width)
+
+
+def plan_batches(batches, *, batching="ordered", lookahead=8, method="adaptive"):
+    """Yield batches from one epoch. Auto changes the order of SGD examples.
+
+    Only consider adjacent batches of identical shape. Keep the original order
+    on ties and limit buffering to one group of at most lookahead batches.
+    """
+    if type(lookahead) is not int or lookahead < 1:
+        raise ValueError("lookahead must be a positive integer")
+    if batching not in ("ordered", "auto"):
+        raise ValueError("unknown batching mode")
+    if method not in ("baseline", "adaptive", "grouped"):
+        raise ValueError("unknown method")
+    if batching == "ordered" or method == "baseline" or lookahead == 1:
+        yield from batches
+        return
+    for _, run in groupby(batches, key=lambda b: b.shape):
+        while block := list(islice(run, lookahead)):
+            yield from _plan(block, method)

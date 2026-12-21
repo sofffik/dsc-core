@@ -1,4 +1,7 @@
 """Exercise local GPT-2 training and checkpoint reuse with no Hub access."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 import math
 import os
 from pathlib import Path
@@ -16,7 +19,7 @@ except ModuleNotFoundError as exc:
         raise
     torch = None
 else:
-    from dsc_core.tune_gpt2 import fine_tune, train_files
+    from dsc_core.tune_gpt2 import fine_tune, main, train_files
 
 
 @unittest.skipUnless(torch is not None, "install the gpt2 extra")
@@ -58,6 +61,42 @@ class GPT2SaveTests(unittest.TestCase):
         self.assertEqual(actual, self.ids)
         return GPT2LMHeadModel.from_pretrained(str(folder), local_files_only=True,
                                               use_safetensors=True, attn_implementation="sdpa")
+
+    def test_preview_with_only_tokenizer_and_then_auto_training(self):
+        tokenizer_dir = self.root / "tokenizer"
+        tokenizer_dir.mkdir()
+        name = "tokenizer.json"
+        (tokenizer_dir / name).write_bytes((self.start / name).read_bytes())
+        args = [*map(str, self.files), "--batch-size", "2", "--length", "4",
+                "--lookahead", "4", "--max-steps", "5", "--model-dir"]
+        output = StringIO()
+        with redirect_stdout(output):
+            main([*args, str(tokenizer_dir), "--plan-only"])
+        stats = json.loads(output.getvalue())
+        self.assertTrue(stats["plan_only"])
+        self.assertEqual(list(tokenizer_dir.iterdir()), [tokenizer_dir / name])
+        self.assertNotIn("output", stats)
+        folder = self.root / "reordered"
+        output = StringIO()
+        with redirect_stdout(output):
+            main([*args, str(self.start), "--batching", "auto", "-o", str(folder)])
+        actual = json.loads(output.getvalue())
+        self.assertEqual(actual["batching"], "auto")
+        self.assertEqual(actual["lookahead"], 4)
+        self.assertEqual(stats["auto_encoded"], actual["encoded"])
+        for key in ("steps", "targets", "rows"):
+            self.assertEqual(actual[key], stats[key])
+        self.load(folder)
+
+    def test_preview_checks_position_limit_before_any_download(self):
+        with patch("dsc_core.tune_gpt2.checkpoint") as download:
+            for length, fetch in ((17, False), (1025, True)):
+                with self.assertRaisesRegex(ValueError, "position limit"):
+                    train_files(SimpleNamespace(plan_only=True, output=None, threads=1,
+                                               batch_size=2, epochs=1, max_steps=None,
+                                               length=length, model_dir=self.start,
+                                               download=fetch))
+            download.assert_not_called()
 
     @patch.dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     @patch("dsc_core.tune_gpt2.checkpoint", side_effect=AssertionError("unexpected download"))

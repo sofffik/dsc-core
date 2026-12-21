@@ -1,0 +1,111 @@
+{
+    "batch_size": 8,
+    "method": "adaptive",
+    "lookahead": 8,
+    "shuffle_seed": 71,
+    "tokenizer_sha256": "8414cab924d8b9b33013f0d221c5862f365ee9be39c5c2bfae8a5a9e970478a6",
+    "workloads": {
+        "history": {
+            "groups": 6,
+            "files": 51,
+            "counts": [
+                {
+                    "length": 16,
+                    "rows": 65083,
+                    "targets": 1040901,
+                    "ordered": 47671,
+                    "auto": 45053,
+                    "shuffled": 64306,
+                    "shuffled_auto": 62115
+                },
+                {
+                    "length": 64,
+                    "rows": 16292,
+                    "targets": 1040901,
+                    "ordered": 12136,
+                    "auto": 11749,
+                    "shuffled": 16255,
+                    "shuffled_auto": 16027
+                },
+                {
+                    "length": 128,
+                    "rows": 8161,
+                    "targets": 1040901,
+                    "ordered": 6103,
+                    "auto": 5934,
+                    "shuffled": 8136,
+                    "shuffled_auto": 7981
+                },
+                {
+                    "length": 256,
+                    "rows": 4092,
+                    "targets": 1040901,
+                    "ordered": 3075,
+                    "auto": 2994,
+                    "shuffled": 4073,
+                    "shuffled_auto": 3917
+                },
+                {
+                    "length": 512,
+                    "rows": 2055,
+                    "targets": 1040901,
+                    "ordered": 1558,
+                    "auto": 1513,
+                    "shuffled": 2027,
+                    "shuffled_auto": 1899
+                }
+            ]
+        },
+        "varied": {
+            "groups": 1,
+            "files": 4,
+            "counts": [
+                {
+                    "length": 16,
+                    "rows": 864,
+                    "targets": 13802,
+                    "ordered": 863,
+                    "auto": 858,
+                    "shuffled": 864,
+                    "shuffled_auto": 860
+                },
+                {
+                    "length": 64,
+                    "rows": 218,
+                    "targets": 13802,
+                    "ordered": 218,
+                    "auto": 218,
+                    "shuffled": 218,
+                    "shuffled_auto": 218
+                },
+                {
+                    "length": 128,
+                    "rows": 109,
+                    "targets": 13802,
+                    "ordered": 109,
+                    "auto": 109,
+                    "shuffled": 109,
+                    "shuffled_auto": 109
+                },
+                {
+                    "length": 256,
+                    "rows": 56,
+                    "targets": 13802,
+                    "ordered": 56,
+                    "auto": 56,
+                    "shuffled": 56,
+                    "shuffled_auto": 56
+                },
+                {
+                    "length": 512,
+                    "rows": 29,
+                    "targets": 13802,
+                    "ordered": 29,
+                    "auto": 29,
+                    "shuffled": 29,
+                    "shuffled_auto": 29
+                }
+            ]
+        }
+    }
+}

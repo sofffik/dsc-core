@@ -37,6 +37,15 @@ class CheckpointTests(unittest.TestCase):
                 gpt_checkpoint.checkpoint(self.path, True)
             self.assertEqual(list(self.path.iterdir()), [])
 
+    def test_preview_fetches_only_the_verified_tokenizer(self):
+        files = {**self.files, "tokenizer.json": self.files[self.name]}
+        with patch.object(gpt_checkpoint, "FILES", files), patch.object(
+                gpt_checkpoint, "urlopen", return_value=BytesIO(self.blob)) as fetch:
+            gpt_checkpoint.checkpoint(self.path, True, tokenizer_only=True)
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(list(self.path.iterdir()), [self.path / "tokenizer.json"])
+            self.assertEqual((self.path / "tokenizer.json").read_bytes(), self.blob)
+
     def test_offline_missing_and_wrong_existing_file(self):
         with patch.object(gpt_checkpoint, "FILES", self.files), patch.object(
                 gpt_checkpoint, "urlopen", side_effect=AssertionError("unexpected download")):

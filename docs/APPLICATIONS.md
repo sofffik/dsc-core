@@ -13,6 +13,12 @@ The included model predicts a byte from the 16 bytes just before it. A one-byte 
 | Document editor | Send successive drafts through the local stream. A VS Code example displays reused and computed counts on save. | The extension was tested against a simulated editor API and a real Python process. Desktop usability and save latency need a live editor trial. |
 | Local neural network | Train the NumPy predictor or the optional [three-layer PyTorch model](PYTORCH.md). Compare reused predictions with a full pass. | A [T4 trial](PYTORCH.md#tesla-t4-results-for-021) found training savings for large batches of related versions. Each architecture needs its own check of what an edit can affect. |
 
+## Fine-tuning on file histories
+
+Suppose you maintain a program and have several revisions of its source files. Before renting a GPU, try the [CPU preview](GPT2.md#preview-batch-order-on-cpu). It counts exact input matches between nearby training examples. A batch can share the work of reading an identical passage while learning each version’s next token.
+
+Pass related versions together. Check `extra_rows_avoided` to see how many more inputs could be shared by rearranging batches. A zero means the current order already does as well as the planner on those files. Keep the default order in that case. If you try automatic grouping, compare validation loss on a different file because changing the order can affect the trained model. Repeated files still carry their full weight in training.
+
 ## A code edit
 
 Run `dsc-core demo` after installation. Then compare two real versions of a file.

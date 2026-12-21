@@ -14,6 +14,21 @@ Use a full clone. [history.json](history.json) pins 51 blobs across six paths by
 
 The measurements used Linux on an AMD EPYC 9V74 CPU, Python 3.12.16, NumPy 2.3.5 and OpenBLAS 0.3.30. Timing scripts set BLAS and OpenMP thread counts to one. Elapsed time varies with host load. The project does not require a GPU.
 
+## Version 0.5.0 batch order on CPU
+
+[Full-epoch counts](gpt-scan-cpu.json) and [paired training measurements](gpt-order-cpu.json) answer different questions. See the [method and limitations](../docs/GPT2.md#batch-order-results). The first command below needs only Python. To repeat the experiments, install the GPT-2 extra and use the pinned history above. The scan only needs the tokenizer and can run first.
+
+```sh
+python benchmarks/check_order.py benchmarks/gpt-order-cpu.json benchmarks/gpt-scan-cpu.json
+python -m pip install ".[gpt2]"
+python -m dsc_core.tune_gpt2 release/before.py --model-dir ../gpt2-local --plan-only --download
+python benchmarks/gpt_scan.py --model-dir ../gpt2-local --repo ../mlcodec-history > scan.json
+python benchmarks/gpt_order.py --model-dir ../gpt2-local --download --repo ../mlcodec-history > order.json
+python benchmarks/check_order.py order.json scan.json
+```
+
+The checks validate sample counts, the paired schedule and finite results. A changed SGD order can change loss. The checker reports those differences and requires matching CPU results when order stays fixed. Timing does not determine test success.
+
 ## Version 0.4.0 time to a fixed validation target
 
 Use the [GPT-2 protocol](../docs/GPT2.md) to compare a fixed improvement in validation loss. [Raw measurements](target-cpu.json) include the loss trajectory with and without grouping, elapsed time including validation, training-only time and a separate test file. Run `python benchmarks/check_target.py benchmarks/target-cpu.json` to recompute the report without a model download.

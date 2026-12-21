@@ -11,7 +11,7 @@ except ModuleNotFoundError as exc:
         raise
     torch = None
 else:
-    from dsc_core.tune_gpt2 import chunk_batches, fine_tune
+    from dsc_core.tune_gpt2 import chunk_batches, fine_tune, preview
 
     class TinyLM(torch.nn.Module):
         def __init__(self):
@@ -112,6 +112,49 @@ class TuneGPT2Tests(unittest.TestCase):
 
     def test_max_steps_is_global_across_epochs(self):
         self.check_updates("adaptive", 3)
+
+    def test_auto_preserves_labels_and_prefix_and_matches_reordered_reference(self):
+        # Without the step limit the third batch also has duplicate inputs.
+        # The first two batches must use only the first four rows.
+        data = [[1, 2, 7], [8, 9, 10], [1, 2, 70], [8, 9, 99], [1, 2, 71], [8, 9, 100]]
+        options = dict(batch_size=2, length=2, max_steps=2)
+        plan = preview(data, **options)
+        self.assertEqual((plan["ordered_encoded"], plan["auto_encoded"]), (4, 2))
+        self.assertEqual(plan["suggested_batching"], "auto")
+        model = TinyLM().double()
+        reference = copy.deepcopy(model)
+        result = fine_tune(model, data, batching="auto", **options)
+        expected = fine_tune(reference, [data[i] for i in (0, 2, 1, 3)], method="baseline", **options)
+        self.assertEqual(result["encoded"], plan["auto_encoded"])
+        self.assertEqual(result["targets"], 8)
+        self.assertAlmostEqual(result["mean_nll"], expected["mean_nll"], places=10)
+        for actual, wanted in zip(model.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(actual, wanted, atol=1e-11, rtol=0)
+
+    def test_preview_and_training_respect_epoch_boundaries_and_short_tails(self):
+        data = [[10, 11, 12, 13], [20, 21, 22, 23]]
+        for max_steps in (1, 2, 3, 4, None):
+            options = dict(batch_size=2, length=2, epochs=2, max_steps=max_steps)
+            plan = preview(data, **options)
+            result = fine_tune(TinyLM(), data, batching="auto", **options)
+            self.assertEqual(plan["extra_rows_avoided"], 0)
+            self.assertEqual(plan["suggested_batching"], "ordered")
+            self.assertEqual(plan["steps"], max_steps or 4)
+            for key in ("targets", "steps", "rows"):
+                self.assertEqual(plan[key], result[key])
+            self.assertEqual(plan["auto_encoded"], result["encoded"])
+        # Even two identical full batches cannot mix across passes.
+        plan = preview([s[:3] for s in data], batch_size=2, length=2, epochs=2)
+        self.assertEqual(plan["auto_encoded"], 4)
+
+    def test_preview_is_conservative_about_a_single_extra_match(self):
+        data = [[i, i + 1] for i in range(128)]
+        data[2][0] = data[0][0]
+        for size, advice in ((100, "auto"), (128, "ordered")):
+            plan = preview(data[:size], batch_size=2, length=1)
+            self.assertEqual(plan["extra_rows_avoided"], 1)
+            self.assertEqual(plan["extra_fraction"], 1 / size)
+            self.assertEqual(plan["suggested_batching"], advice)
 
     def test_invalid_counts_and_no_targets(self):
         for sequences in ([], [[], [3]]):

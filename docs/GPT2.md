@@ -10,6 +10,68 @@ This optional adapter works with the existing [pretrained GPT-2 small checkpoint
 
 The notebook needs network access for the Python dependencies, six public source snapshots and about 523 MiB of model weights. It checks all data files and weights against their pinned SHA-256 digests. The language model reads token IDs from the files. No C source is built or executed. The final cell saves `dsc-both-results.json`, including any errors. An unavailable history download is recorded as an error even if the Python-only GPT-2 trials succeed. Treat each trial set separately.
 
+## Preview batch order on CPU
+
+A team has several versions of one file. The same function appears in all of them. The ordinary reader already places matching offsets together. Sometimes two identical inputs land on opposite sides of a batch boundary. In version 0.5.0, DSC can bring them together before an update. It still uses every next-token label, even when two versions continue differently.
+
+Install the optional dependencies from the repository root with `python -m pip install ".[gpt2]"`. Run a preview before downloading weights. This example deliberately places the same model source in two different batches to make the effect visible.
+
+```sh
+python -m dsc_core.tune_gpt2 release/before.py dsc_core/model.py release/after.py dsc_core/model.py --batch-size 2 --max-steps 2 --model-dir ../gpt2-local --download --plan-only
+```
+
+The preview downloads only the verified tokenizer (about 1.3 MiB). It writes no trained model. The first two batches contain four rows and 64 target tokens. With the original order the model would encode four rows. With automatic grouping it would encode two. In actual use, pass your files once each. Keep the same file order, lengths, batch size, step limit and lookahead when comparing preview and training. A tokenizer-only preview assumes the standard 1,024-position GPT-2 limit. A local model configuration can specify a different limit.
+
+| Preview field | What it means |
+| --- | --- |
+| `rows` and `targets` | All input examples and next-token labels in the requested training run |
+| `ordered_encoded` | Rows encoded after sharing inside the original batches |
+| `auto_encoded` | Rows encoded after the planner also considers rearranging nearby examples |
+| `extra_rows_avoided` | Additional rows saved by changing batch order |
+| `extra_fraction` | Additional rows saved divided by `ordered_encoded` |
+| `suggested_batching` | Suggests trying `auto` when it would save at least 1% of ordered encodings. This is a heuristic for the preview only. |
+
+To train the same example, replace `--plan-only` with `--batching auto -o ../tuned-auto`. Keep `--download` for the first training run to fetch the remaining weights. Leave out `--download` when using your own local checkpoint.
+
+### How the planner works
+
+- `--batching ordered` is the default. Choose it for reproducible order, curricula or workflows that depend on the previous SGD trajectory. `--method baseline` always keeps the original order.
+- `--batching auto --lookahead 8` considers at most eight consecutive batches of exactly the same shape at a time. It compares all input token IDs, excluding only the last label. A fragment that moves by whole chunks can still match. An insertion that changes the chunk boundaries can prevent matching.
+- For each block it tries grouping in first-seen order and packing larger groups first with single examples filling spare space. It changes order only when the selected method would encode fewer rows across the whole block. Ties preserve the original order. A lookahead of one disables rearrangement. Larger windows use more memory and can move examples farther.
+- The step limit applies before planning. The planner never moves examples across epochs or changes the number of updates. The file reader keeps all tokenized files in memory. The extra planning buffer is bounded by the lookahead.
+- Changing which examples share an SGD update can change the final weights. Use a separate validation file and compare quality before adopting this setting. The planner can save model work while taking extra CPU time itself.
+
+## Batch order results
+
+### Full-epoch input counts
+
+The [scan](../benchmarks/gpt-scan-cpu.json) used all 51 verified snapshots of six MLCodec files. Each path was processed separately, with its versions together. Every pass covered exactly 1,040,901 target tokens, including short final fragments. The percentages below describe the share of input rows that could avoid a separate model encoding. A short tail and a full row each count once. The scan does not measure elapsed time.
+
+| Tokens per full row | All rows | Encoded in order | Encoded with auto | Share avoided in order | Share avoided with auto |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 65,083 | 47,671 | 45,053 | 26.75% | 30.78% |
+| 64 | 16,292 | 12,136 | 11,749 | 25.51% | 27.88% |
+| 128 | 8,161 | 6,103 | 5,934 | 25.22% | 27.29% |
+| 256 | 4,092 | 3,075 | 2,994 | 24.85% | 26.83% |
+| 512 | 2,055 | 1,558 | 1,513 | 24.18% | 26.37% |
+
+At 16 tokens the new planner saved an additional 2,618 encodings, or 5.49% of the previous 47,671. After shuffling the same rows within length buckets using seed 71, sharing within batches skipped 1.19% and automatic planning skipped 4.56%. Eight batches of lookahead cannot recover all matches scattered across a corpus. Four unrelated Python files had no matches at lengths 64 through 512 with either order.
+
+### Paired CPU training
+
+The [timed trial](../benchmarks/gpt-order-cpu.json) compared the 0.4.0 ordering with automatic planning. Both used the same adaptive loss, a batch size of eight, 16 input tokens per row and all 124,439,808 GPT-2 parameters. Each pair started from the same checkpoint and used exactly the same examples and labels. The planner considered up to eight batches. Training used float32, one CPU thread, SGD at 0.00005 and no dropout.
+
+| Training data | Steps | Ordered | Auto | Auto wins | Encoded rows across four fits, ordered → auto | Median validation loss, ordered → auto |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13 revisions of one C file | 8 | 12.242 s | 10.992 s | 4 of 4 | 147 → 130 | 4.156746 → 4.156502 |
+| Four different Python files | 4 | 9.513 s | 10.031 s | 1 of 4 | 128 → 127 | 4.168673 → 4.168673 |
+
+Median training time fell by **10.2%** for related versions and rose by **5.4%** on the varied files. Total times include the planner, optimizer setup, forward pass, backward pass and SGD updates. They exclude tokenization, forming the original batches, loading weights, warm-up, validation and saving. In three of the four varied pairs, the planner left every batch unchanged. The timing difference includes host variability. It does not isolate the cost of planning. The 1% preview suggestion is a conservative rule of thumb chosen after this pilot. It does not predict a speedup.
+
+- Seeds 271 through 274 selected contiguous runs of complete batches from the actual file reader. C trials used `src_c/fdl4.c`. Python trials used the four files in [gpt_data.py](../benchmarks/gpt_data.py). Seeds 271 and 272 selected the same Python start, so the varied test covered three distinct slices. Run order alternated after a separate warm-up pair.
+- The validation file was `src_c/ggufq.c`. Sixteen nonoverlapping chunks supplied 256 target positions, with exact 16-token input matches in the training sources excluded. All pairs reused those positions. The largest absolute difference in mean validation loss on C revisions was 0.001404 nats per token or less. One of 1,024 paired top predictions differed across the four checks. On the varied files the maximum gap was below 0.000053 and the top predictions agreed.
+- This short pilot measures fixed-step training. It cannot establish quality at convergence, time to a target, performance on long sequences or GPU speed. [Reproduce the experiments](../benchmarks/README.md#version-050-batch-order-on-cpu).
+
 ## Fine-tune on local files and save the weights
 
 Install the extra with `python -m pip install ".[gpt2]"` in a Python virtual environment. For a short CPU test use the two Python example files from this repository. Run from the repository root.

@@ -1,23 +1,28 @@
-# DSC Core 0.4.0
+# DSC Core 0.5.0
 
 **Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
 
 This standalone Python project includes a small neural network, a command-line interface, an editor example, a Git adapter and training experiments. The default package runs locally on CPU with NumPy. An optional three-layer PyTorch Transformer supports CPU and CUDA devices. MLCodec is only needed as an optional source of historical benchmark data.
 
-**Current scope.** The small local model predicts the next byte from 16 previous bytes. It can measure how surprising the text is to that model. It cannot tell you whether a patch is correct, write code or assess a document's meaning. The measured savings apply to this local model. A model that reads the entire file may depend on every earlier edit.
+**Current scope.** The small local model predicts the next byte from 16 previous bytes. It can measure how surprising the text is to that model. It cannot tell you whether a patch is correct, write code or assess a document's meaning. The edit timings apply to this local model. A model that reads the entire file may depend on every earlier edit.
 
 [Applications](docs/APPLICATIONS.md) · [Training guide](docs/TRAINING.md) · [PyTorch and CUDA](docs/PYTORCH.md) · [Measurements and reproduction](benchmarks/README.md) · [VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md)
 
 ## Fine-tune GPT-2 on your own files
 
-Version 0.4.0 adds a [local training command](docs/GPT2.md#fine-tune-on-local-files-and-save-the-weights). It saves weights and the tokenizer in a new directory so you can reload them in Transformers. The first run below downloads a public checkpoint of about 523 MiB. The two example files are included.
+**New in 0.5.0.** [Preview your files on CPU](docs/GPT2.md#preview-batch-order-on-cpu) to see whether grouping nearby examples would reduce repeated work. The preview needs only the GPT-2 tokenizer. The training command downloads the remaining public checkpoint files (about 523 MiB) and saves your updated model and tokenizer to a new directory.
 
 ```sh
 python -m pip install ".[gpt2]"
+python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --max-steps 2 --plan-only
 python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --max-steps 2 -o ../tuned-gpt2
 ```
 
-Use related versions of your own UTF-8 files to try input sharing. Each input fragment must match exactly within a batch. Training runs locally. The [validation experiment](docs/GPT2.md#time-to-a-validation-target) measures whether faster updates reduce the time needed to reach a fixed validation loss.
+Replace the examples with related versions of your own UTF-8 files. If `suggested_batching` is `auto`, try adding `--batching auto` to the training command. It can move examples between nearby updates, so check quality on separate data. The default preserves update order. Training runs locally.
+
+In a [short CPU training test](docs/GPT2.md#batch-order-results) on 13 revisions of a C file, automatic grouping cut median training time by **10.2%** compared with the original DSC batch order. On four different Python files it took **5.4% longer**. The preview estimates input counts only. The following experiments measured different outcomes.
+
+The [validation experiment](docs/GPT2.md#time-to-a-validation-target) measures whether faster updates reduce the time needed to reach a fixed validation loss.
 
 In a four-seed CPU pilot on real revisions, both methods passed the preselected target at the first check. With validation included, median time fell from 6.69 to 6.45 seconds (3.5%). DSC won three pairs. This early check does not establish faster convergence.
 

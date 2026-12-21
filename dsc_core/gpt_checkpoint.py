@@ -22,11 +22,13 @@ def digest(path):
     return h.hexdigest()
 
 
-def checkpoint(folder, download):
-    """Check the three pinned assets. Never execute model repository code."""
+def checkpoint(folder, download, *, tokenizer_only=False):
+    """Check pinned assets. The batch preview only needs the tokenizer."""
     if download:
         folder.mkdir(parents=True, exist_ok=True)
     for name, expected in FILES.items():
+        if tokenizer_only and name != "tokenizer.json":
+            continue
         path = folder / name
         if not path.exists() and download:
             url = f"https://huggingface.co/{MODEL}/resolve/{REVISION}/{name}"

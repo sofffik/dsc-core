@@ -37,6 +37,7 @@ jobs:
           python benchmarks/check_controls.py benchmarks/controls-cpu.json
           python benchmarks/check_gpt2.py benchmarks/gpt2-cpu.json
           python benchmarks/check_target.py benchmarks/target-cpu.json
+          python benchmarks/check_order.py benchmarks/gpt-order-cpu.json benchmarks/gpt-scan-cpu.json
       - name: Install from source with CPU PyTorch
         run: |
           python -m pip install .

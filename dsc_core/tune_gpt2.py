@@ -8,6 +8,7 @@ from time import perf_counter
 
 import torch
 
+from .batching import encoded_rows, plan_batches
 from .causal import causal_loss
 from .gpt_checkpoint import checkpoint
 
@@ -48,12 +49,49 @@ def chunk_batches(sequences, batch_size, length):
             yield torch.tensor(bucket, dtype=torch.long)
 
 
-def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
-              method="adaptive", max_steps=None):
-    """Apply SGD in place. A short batch uses the mean over its own targets."""
+def _schedule(sequences, batch_size, length, epochs, max_steps, method, batching, lookahead):
+    """Select the original prefix first. Never reorder across epoch boundaries."""
     positive(epochs, "epochs")
     if max_steps is not None:
         positive(max_steps, "max_steps")
+    remaining = max_steps
+    for _ in range(epochs):
+        original = islice(chunk_batches(sequences, batch_size, length), remaining)
+        for batch in plan_batches(original, batching=batching, lookahead=lookahead, method=method):
+            yield batch
+            if remaining is not None:
+                remaining -= 1
+                if not remaining:
+                    return
+
+
+def preview(sequences, *, batch_size, length, epochs=1, max_steps=None,
+            method="adaptive", lookahead=8):
+    """Compare exact encoding counts without loading weights or fitting a model."""
+    sequences = list(sequences)
+    steps = rows = targets = ordered = auto = 0
+    for mode in ("ordered", "auto"):
+        for batch in _schedule(sequences, batch_size, length, epochs, max_steps,
+                               method, mode, lookahead):
+            count = encoded_rows(batch, method)
+            if mode == "ordered":
+                steps += 1
+                rows += len(batch)
+                targets += len(batch) * (batch.size(1) - 1)
+                ordered += count
+            else:
+                auto += count
+    # A small difference in row count need not pay for planning. This 1%
+    # heuristic affects the advice only. Explicit auto always tries packing.
+    extra = ordered - auto
+    return dict(steps=steps, rows=rows, targets=targets, ordered_encoded=ordered,
+                auto_encoded=auto, extra_rows_avoided=extra, extra_fraction=extra / ordered,
+                suggested_batching="auto" if 100 * extra >= ordered else "ordered")
+
+
+def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
+              method="adaptive", max_steps=None, batching="ordered", lookahead=8):
+    """Apply SGD in place. Auto can change which examples train together."""
     if not math.isfinite(lr) or lr <= 0:
         raise ValueError("lr must be finite and positive")
     if method not in ("adaptive", "baseline", "grouped"):
@@ -67,8 +105,8 @@ def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
     optimizer = torch.optim.SGD(model.parameters(), lr=lr, foreach=False)
     steps = targets = rows = encoded = 0
     total = 0.0
-    batches = (b for _ in range(epochs) for b in chunk_batches(sequences, batch_size, length))
-    for tokens in islice(batches, max_steps):
+    for tokens in _schedule(sequences, batch_size, length, epochs, max_steps,
+                            method, batching, lookahead):
         optimizer.zero_grad(set_to_none=True)
         loss, count = causal_loss(model, tokens, method)
         value = loss.detach().item()
@@ -88,33 +126,60 @@ def fine_tune(model, sequences, *, batch_size, length, epochs=1, lr=5e-5,
 
 
 def train_files(args):
-    """Read UTF-8 locally. Only the optional pinned download uses the network."""
-    from transformers import GPT2LMHeadModel, GPT2TokenizerFast
+    """Preview or train on UTF-8 files. Only the optional download uses the network."""
+    from transformers import GPT2TokenizerFast
 
-    if args.output.exists() or args.output.is_symlink():
+    plan_only = getattr(args, "plan_only", False)
+    lookahead = getattr(args, "lookahead", 8)
+    batching = getattr(args, "batching", "ordered")
+    if plan_only != (args.output is None):
+        raise ValueError("choose either --plan-only or --output")
+    if not plan_only and (args.output.exists() or args.output.is_symlink()):
         raise FileExistsError(f"choose a new output directory: {args.output}")
-    if args.device == "cuda" and not torch.cuda.is_available():
+    if not plan_only and args.device == "cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA requested but unavailable")
     positive(args.threads, "threads")
+    positive(lookahead, "lookahead")
+    positive(args.batch_size, "batch_size")
+    positive(args.length, "length")
+    positive(args.epochs, "epochs")
+    if args.max_steps is not None:
+        positive(args.max_steps, "max_steps")
+    # The pinned model has 1024 positions. A local checkpoint can differ.
+    config = args.model_dir / "config.json"
+    if plan_only or args.download:
+        limit = 1024
+        if not args.download and config.is_file():
+            limit = json.loads(config.read_text(encoding="utf-8")).get("n_positions", limit)
+            positive(limit, "n_positions")
+        if args.length > limit:
+            raise ValueError("context exceeds the model position limit")
     torch.set_num_threads(args.threads)
     if args.download:
-        checkpoint(args.model_dir, True)
+        checkpoint(args.model_dir, True, tokenizer_only=plan_only)
     if not args.model_dir.is_dir():
         raise ValueError("supply a local model directory or request --download")
     tokenizer = GPT2TokenizerFast(tokenizer_file=str(args.model_dir / "tokenizer.json"))
     sequences = [tokenizer.encode(path.read_text(encoding="utf-8"), add_special_tokens=False,
                                   verbose=False) for path in args.files]
+    options = dict(batch_size=args.batch_size, length=args.length, epochs=args.epochs,
+                   method=args.method, max_steps=args.max_steps, lookahead=lookahead)
+    if plan_only:
+        return dict(preview(sequences, **options), plan_only=True, files=len(args.files),
+                    method=args.method, lookahead=lookahead)
+    from transformers import GPT2LMHeadModel
+
     model = GPT2LMHeadModel.from_pretrained(
         str(args.model_dir.resolve()), local_files_only=True, use_safetensors=True,
         attn_implementation="sdpa").to(args.device)
     if args.device == "cuda":
         torch.cuda.synchronize()
     start = perf_counter()
-    result = fine_tune(model, sequences, batch_size=args.batch_size, length=args.length,
-                       epochs=args.epochs, lr=args.lr, method=args.method, max_steps=args.max_steps)
+    result = fine_tune(model, sequences, lr=args.lr, batching=batching, **options)
     if args.device == "cuda":
         torch.cuda.synchronize()
     result.update(train_s=perf_counter() - start, method=args.method, device=args.device,
+                  batching=batching, lookahead=lookahead,
                   output=str(args.output), files=len(args.files))
     with torch.no_grad():
         for param in model.parameters():
@@ -131,7 +196,14 @@ def main(argv=None):
     p.add_argument("files", type=Path, nargs="+", help="local UTF-8 training files")
     p.add_argument("--model-dir", type=Path, required=True)
     p.add_argument("--download", action="store_true", help="fetch missing pinned GPT-2 files")
-    p.add_argument("--output", "-o", type=Path, required=True)
+    action = p.add_mutually_exclusive_group(required=True)
+    action.add_argument("--output", "-o", type=Path)
+    action.add_argument("--plan-only", action="store_true",
+                        help="count ordered and auto inputs using the tokenizer alone")
+    p.add_argument("--batching", choices=("ordered", "auto"), default="ordered",
+                   help="auto can change the order of SGD examples when it saves encodings")
+    p.add_argument("--lookahead", type=int, default=8,
+                   help="maximum number of adjacent equal-shape batches to plan together")
     p.add_argument("--method", choices=("baseline", "adaptive", "grouped"), default="adaptive")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     p.add_argument("--batch-size", type=int, default=8)

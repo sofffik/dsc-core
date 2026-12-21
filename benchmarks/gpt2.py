@@ -16,6 +16,7 @@ from transformers import GPT2LMHeadModel, GPT2TokenizerFast
 
 from edits import ROOT, read_history
 from gpt_data import corpus, token_batches
+from dsc_core.batching import plan_batches
 from dsc_core.causal import causal_loss
 from dsc_core.gpt_checkpoint import FILES, MODEL, REVISION, checkpoint
 
@@ -44,7 +45,7 @@ def validate(model, heldout):
     return losses.cpu(), logits.argmax(dim=-1).cpu()
 
 
-def run(args, device, data, heldout, method):
+def run(args, device, data, heldout, method, *, batching="ordered", lookahead=8):
     gc.collect()
     model = load(args.model_dir, device)
     # Pre-touch weights and make sure both methods start at the same checkpoint.
@@ -56,7 +57,7 @@ def run(args, device, data, heldout, method):
     opt = torch.optim.SGD(model.parameters(), lr=args.lr, foreach=False)
     encoded = 0
     loss_history = []
-    for batch in data:
+    for batch in plan_batches(data, batching=batching, lookahead=lookahead, method=method):
         opt.zero_grad(set_to_none=True)
         loss, count = causal_loss(model, batch, method)
         loss.backward()

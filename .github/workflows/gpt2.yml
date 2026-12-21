@@ -7,6 +7,9 @@ on:
     paths:
       - '.github/workflows/gpt2.yml'
       - 'dsc_core/causal.py'
+      - 'dsc_core/batching.py'
+      - 'benchmarks/check_order.py'
+      - 'benchmarks/gpt-*-cpu.json'
       - 'dsc_core/gpt_checkpoint.py'
       - 'dsc_core/tune_gpt2.py'
       - 'tests/test_tune_gpt2.py'
@@ -47,8 +50,28 @@ jobs:
           python -I -m unittest discover -s tests -p 'test_causal.py' -v
           python -I -m unittest discover -s tests -p 'test_tune_gpt2.py' -v
           python benchmarks/check_target.py benchmarks/target-cpu.json
+          python benchmarks/check_order.py benchmarks/gpt-order-cpu.json benchmarks/gpt-scan-cpu.json
+      - name: Preview example files using only the tokenizer
+        run: |
+          python -I -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir "$RUNNER_TEMP/gpt2" --plan-only --download
+          test ! -e "$RUNNER_TEMP/gpt2/model.safetensors"
       - name: Run paired full-parameter GPT-2 updates
         shell: bash
         run: |
           python benchmarks/gpt2.py --model-dir "$RUNNER_TEMP/gpt2" --download --device cpu --steps 2 --batch-size 4 --length 16 --repeats 2 > paired.json
           python benchmarks/check_gpt2.py paired.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare the preview with a saved two-step auto fit
+        shell: bash
+        run: |
+          files=(release/before.py dsc_core/model.py release/after.py dsc_core/model.py)
+          options=(--model-dir "$RUNNER_TEMP/gpt2" --batch-size 2 --max-steps 2)
+          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --plan-only > preview.json
+          python -I -m dsc_core.tune_gpt2 "${files[@]}" "${options[@]}" --batching auto -o "$RUNNER_TEMP/tuned" > actual.json
+          test -s "$RUNNER_TEMP/tuned/model.safetensors"
+          python - <<'PY'
+          import json
+          plan = json.load(open("preview.json"))
+          fit = json.load(open("actual.json"))
+          assert plan["ordered_encoded"] == 4 and plan["auto_encoded"] == fit["encoded"] == 2
+          assert plan["targets"] == fit["targets"] == 64
+          PY
