@@ -18,6 +18,8 @@ DSC (Dynamic Structural Compression) avoids work that repeats. For training this
 
 ## Result: GRPO step on a 6 GB laptop GPU
 
+<p align="center"><img src="docs/grpo-memory.svg" alt="Peak GPU memory of one GRPO step: with 8 separate sequences every optimizer runs out of the 6 GB card; with the shared prompt DSC direct-stream needs 1.76 GB, 2.3x less than AdamW" width="860"></p>
+
 One prompt of 2,048 tokens, 8 completions of 256 tokens, Qwen2.5-0.5B shape, bfloat16, gradient checkpointing,
 RTX 4050 Laptop (6 GB). Peak memory and time per step ([raw data](benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl),
 [predictions written before the run](benchmarks/gpu/PREDICTION.md)).
