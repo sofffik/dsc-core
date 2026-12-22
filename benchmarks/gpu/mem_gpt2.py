@@ -49,6 +49,7 @@ def run(size, batch, length, ckpt, method, loss_kind="full", steps=5):
             model.train()  # HF only checkpoints in train mode; dropout is 0.1 then, same for every method
         r["params"] = sum(p.numel() for p in model.parameters())
         r["weights_bytes"] = torch.cuda.memory_allocated()
+        torch.cuda.reset_peak_memory_stats()  # not the fp32 construction before a bfloat16 cast
         step, stack = B.make_update(method.removesuffix("_bf16"), model, 1e-5)
         import time
         times = []
