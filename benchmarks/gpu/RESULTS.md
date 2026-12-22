@@ -107,6 +107,27 @@ summation, one extra bf16 buffer), fused torch SGD (round to nearest). Checkpoin
   silently wrong update; a bias-free first layer on raw inputs was refused; a module whose output never reaches the
   loss raised a false error); fixed before the cloud runs, see the commit log.
 
+### Adafactor without matrix gradients ([raw](results/laptop-rtx4050-memory-adafactor.jsonl))
+
+`dsc_core.stream.Adafactor`: the transformers Adafactor update (no momentum; equal to 1e-11 in fp64 tests),
+streamed so no matrix gradient is stored (the tied GPT-2 embedding needs one weight-sized buffer). Baselines:
+transformers Adafactor (dense gradients) and AdaLomo (same statistics, fused in backward from each dense
+gradient). Checkpointing + chunked loss; peak GB / step s. Predictions 40-43 were written before the run.
+
+| GPT-2, tokens | stream Adafactor | AdaLomo | transformers Adafactor | stream SGD (ref.) |
+| --- | --- | --- | --- | --- |
+| medium 1 x 128, fp32 | **1.63** / 0.44 | 1.94 / 0.58 | 3.07 / 0.32 | 1.45 / 0.16 |
+| large 1 x 128, fp32 | **3.34** / 0.95 | 3.74 / 1.44 | OOM | 3.10 / 0.25 |
+| medium 1 x 128, bf16 | **0.91** / 0.50 | 1.28 / 0.59 | 2.13 / 0.29 | 0.78 / 0.23 |
+| large 1 x 128, bf16 | **1.75** / 0.86 | 2.25 / 1.32 | 3.97 / 1.04 | 1.61 / 0.42 |
+| large 2 x 1024, fp32 | 3.98 / 4.18 | 4.12 / 3.70 | OOM | 3.93 / 2.72 |
+| large 2 x 1024, bf16 | **2.13** / 1.86 | 2.25 / 1.96 | 3.97 / 1.44 | 2.13 / 1.25 |
+
+- Memory: 11-29 % below AdaLomo at 1 x 128, 3-6 % at 2 x 1024; the adaptive update costs 0.1-0.25 GB over
+  stream SGD. Predictions 40-41 held (3.34 vs ~3.4 predicted; AdaLomo bf16 2.25 vs ~2.1).
+- Time: faster than AdaLomo except fp32 at 2 x 1024 (+13 %). Prediction 42 (1.5-2x stream SGD) held for bf16
+  (2.0-2.1x) but not fp32 short rows (3.8x): three passes over every weight-gradient product.
+
 ## 2. Colab Tesla T4 (16 GB) — real GPT-2 weights, WikiText-103, NumPy code, Flask revisions
 
 ### AdamW vs DSC Light, GPT-2 small fine-tuning on WikiText-103 ([raw](results/t4-optim-adamw-light.jsonl))
