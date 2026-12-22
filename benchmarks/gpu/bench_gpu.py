@@ -159,6 +159,11 @@ def build_data(args, tok):
 
 
 def workloads(part, data, args, seed):
+    every = _workloads(part, data, args, seed)
+    return {k: v for k, v in every.items() if not args.workloads or k in args.workloads}
+
+
+def _workloads(part, data, args, seed):
     rng = random.Random(1000 + seed)
     n = args.warm + args.steps
     B, L = args.batch, args.length
@@ -322,7 +327,7 @@ UPDATE_METHODS = ["torch_sgd", "dsc_inbackward", "dsc_direct", "dsc_stream", "ds
 INPUT_METHODS = {"all_rows": plain_loss, "torch_unique": unique_loss, "dsc_grouped": dsc_loss("grouped"),
                  "dsc_adaptive": dsc_loss("adaptive"), "plain_prefix": prefix_loss,
                  "dsc_prefix": dsc_loss("prefix")}
-LR = {"sgd": 5e-5, "adamw": 5e-5}
+LR = {"sgd": 5e-5, "adamw": 5e-5}  # --sgd-lr / --adamw-lr override
 
 
 @torch.no_grad()
@@ -336,6 +341,8 @@ def held_out(model, val, chunk):
 
 def run_one(base, part, method, batches, val, seed, args):
     model = copy.deepcopy(base).cuda().eval()
+    if method.endswith("_bf16"):  # bfloat16 weights without an fp32 copy
+        model = model.to(torch.bfloat16)
     gc.collect(); torch.cuda.empty_cache(); torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
     torch.manual_seed(seed)
@@ -345,6 +352,7 @@ def run_one(base, part, method, batches, val, seed, args):
     else:
         upd, loss_fn = "torch_adamw", INPUT_METHODS[method]
     lr = LR["adamw" if "adamw" in upd else "sgd"]
+    upd = upd.removesuffix("_bf16")
     err = None
     times, losses, positions = [], [], []
     try:
@@ -393,9 +401,13 @@ def main():
     p.add_argument("--full-config", action="store_true",
                    help="with --smoke: full GPT-2 small shape, random weights, byte tokens")
     p.add_argument("--mirror", help="also append results, base64, to this log")
+    p.add_argument("--sgd-lr", type=float, default=LR["sgd"])
+    p.add_argument("--workloads", nargs="+", help="only these workloads (default: all of the part)")
+    p.add_argument("--adamw-lr", type=float, default=LR["adamw"])
     global ARGS, MIRROR
     args = ARGS = p.parse_args()
     MIRROR = args.mirror
+    LR.update(sgd=args.sgd_lr, adamw=args.adamw_lr)
     from transformers import GPT2Config, GPT2LMHeadModel
     if args.smoke:
         tok = Bytes()

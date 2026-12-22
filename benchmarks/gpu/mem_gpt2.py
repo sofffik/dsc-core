@@ -31,7 +31,7 @@ def chunked_loss(model, tokens, chunk=256):
     return total / targets.numel(), targets.numel()
 
 
-def run(size, batch, length, ckpt, method, loss_kind="full", steps=3):
+def run(size, batch, length, ckpt, method, loss_kind="full", steps=5):
     torch.cuda.empty_cache(); gc.collect()
     torch.cuda.reset_peak_memory_stats()
     model = stack = None
@@ -42,17 +42,23 @@ def run(size, batch, length, ckpt, method, loss_kind="full", steps=3):
         cfg._attn_implementation = "sdpa"
         torch.manual_seed(0)
         model = GPT2LMHeadModel(cfg).cuda().eval()
+        if method.endswith("_bf16"):  # bfloat16 weights, no fp32 copy (Optimi adds its Kahan buffer itself)
+            model = model.to(torch.bfloat16)
         if ckpt:
             model.gradient_checkpointing_enable(dict(use_reentrant=False))
             model.train()  # HF only checkpoints in train mode; dropout is 0.1 then, same for every method
         r["params"] = sum(p.numel() for p in model.parameters())
         r["weights_bytes"] = torch.cuda.memory_allocated()
-        step, stack = B.make_update(method, model, 1e-5)
+        step, stack = B.make_update(method.removesuffix("_bf16"), model, 1e-5)
+        import time
+        times = []
         gen = torch.Generator().manual_seed(0)
         for _ in range(steps):
             tokens = torch.randint(0, cfg.vocab_size, (batch, length), generator=gen).cuda()
+            torch.cuda.synchronize(); t0 = time.perf_counter()
             loss, _ = step(B.plain_loss if loss_kind == "full" else chunked_loss, tokens)
-        torch.cuda.synchronize()
+            torch.cuda.synchronize(); times.append(time.perf_counter() - t0)
+        r["step_s"] = sorted(times[2:])[len(times[2:]) // 2]
         r["loss"] = float(loss)
         r["peak_bytes"] = torch.cuda.max_memory_allocated()
     except torch.OutOfMemoryError:

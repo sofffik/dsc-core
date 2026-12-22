@@ -100,3 +100,21 @@ refreshes every 50 steps instead of 10. Setting: GPT-2 shape 6 layers x 512 from
 30. light50 is within 0.5 % of light10 at <= 3 % extra time, so it also wins at equal time (-1.5..-5 %): passes.
 31. Muon beats both by a further 2-5 % at equal time (her own stand: Muon -33 % vs Light -4..-17 %).
 If 29 fails, DSC Light gives nothing measurable on GPT-2 at this scale and the line closes for this package.
+
+## bfloat16 weights with stochastic rounding in `direct-stream` (written ~14:05 before the laptop run)
+
+At 2 x 1024 tokens the remaining memory is mostly the fp32 weights (3.1 GB of 3.93 GB for GPT-2 large). Keeping
+the weights in bfloat16 without an fp32 copy and rounding every update stochastically (unbiased) halves weights
+and activations. Known technique: Optimi trains bfloat16 weights with Kahan summation (one extra bf16 buffer);
+bf16 + stochastic rounding is published (e.g. Zamirai et al. 2020). The bar is Optimi bf16 + gradient release.
+CPU check (tiny model, 60 steps): held-out loss gap to fp64 SGD 0.003 of a 0.71 drop; bf16 round-to-nearest 0.028.
+32. Peak, GPT-2 large, 2 x 1024, checkpointing + chunked loss: `direct-stream` bf16 ~2.0-2.3 GB vs LOMO fp32 4.11,
+    Optimi bf16 (Kahan) ~3.4-3.7, LOMO bf16 ~2.2-2.5 (LOMO bf16 has no compensation: updates below bf16 resolution
+    are lost, so its quality is the question, not its memory).
+33. Short (1 x 128, checkpointing): `direct-stream` bf16 ~1.6 GB for large vs 3.10 fp32.
+34. Step time bf16 vs fp32 on the RTX 4050: 0.5-0.6x (tensor cores), stochastic rounding adds <= 5 %.
+35. Quality (Colab, real GPT-2 + WikiText, later): bf16 SR within 0.5 % of fp32 SGD held-out loss; LOMO bf16 worse.
+Job F (quality, T4, real GPT-2 small, WikiText-103, 4 x 512, 200 SGD steps, seeds 0 1, lr 1e-3 and 1e-4):
+fp32 torch SGD, fp32 `direct-stream` (must equal it), `direct-stream` bf16 SR, Optimi bf16 (Kahan), LOMO bf16,
+torch SGD bf16 (round to nearest). Expected held-out loss gap to fp32: SR and Kahan <= 0.5 %, LOMO / nearest bf16
+clearly worse at lr 1e-4 (updates below bf16 resolution vanish), close at 1e-3.

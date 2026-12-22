@@ -8,7 +8,7 @@ def _autocast():
     return torch.is_autocast_enabled("cpu") or torch.is_autocast_enabled("cuda")
 
 
-def _projections(model, allow_training=False):
+def _projections(model, allow_training=False, allow_bf16=False):
     from transformers import GPT2LMHeadModel
     from transformers.pytorch_utils import Conv1D
 
@@ -21,7 +21,8 @@ def _projections(model, allow_training=False):
     devices = {p.device for p in model.parameters()}
     if (len(devices) != 1 or next(iter(devices)).type not in ("cpu", "cuda")
             or any(not p.requires_grad or p.dtype not in (torch.float32, torch.float64)
-                   for p in model.parameters())):
+                   + ((torch.bfloat16,) if allow_bf16 else ()) for p in model.parameters())
+            or len({p.dtype for p in model.parameters()}) != 1):
         raise ValueError("direct requires fully trainable float32 or float64 parameters "
                          "on one CPU or CUDA device")
     head, embedding = model.lm_head, model.transformer.wte
@@ -121,6 +122,45 @@ def _direct_step(model, lr, *, direct_head=True):
         model.zero_grad(set_to_none=True)
 
 
+_SR_BLOCK = 1 << 24  # elements rounded at a time: bounds the fp32 / random-bits temporaries
+
+
+def _round_into(dest, value, generator=None):
+    """Write fp32 `value` into `dest`. bfloat16 rounds stochastically (unbiased: E[result] = value): add 16 random
+    low bits to the fp32 pattern and truncate. Other dtypes copy."""
+    if dest.dtype != torch.bfloat16:
+        dest.copy_(value)
+        return
+    bits = value.contiguous().view(torch.int32)
+    noise = torch.randint(0, 1 << 16, bits.shape, dtype=torch.int32, device=bits.device, generator=generator)
+    dest.copy_(((bits + noise) & -65536).view(torch.float32))  # low 16 bits are zero: the cast is exact
+
+
+@torch.no_grad()
+def _sr_addmm_(weight, left, right, alpha):
+    """weight += alpha * left @ right, rounded stochastically when weight is bfloat16 (row blocks)."""
+    if weight.dtype != torch.bfloat16:
+        weight.addmm_(left, right, alpha=alpha)
+        return
+    rows = max(1, _SR_BLOCK // weight.shape[1])
+    for r in range(0, weight.shape[0], rows):
+        part = weight[r:r + rows]
+        value = torch.addmm(part.float(), left[r:r + rows].float(), right.float(), alpha=alpha)
+        _round_into(part, value)
+
+
+@torch.no_grad()
+def _sr_add_(weight, delta, alpha):
+    """weight += alpha * delta (any shape), stochastic rounding for bfloat16."""
+    if weight.dtype != torch.bfloat16:
+        weight.add_(delta, alpha=alpha)
+        return
+    flat, d = weight.view(-1), delta.reshape(-1)
+    for r in range(0, flat.numel(), _SR_BLOCK):
+        part = flat[r:r + _SR_BLOCK]
+        _round_into(part, part.float().add_(d[r:r + _SR_BLOCK].float(), alpha=alpha))
+
+
 class _Tap(torch.autograd.Function):
     """Identity on a projection output. Saves the projection input like any autograd node, so gradient
     checkpointing frees and recomputes it, and hands (input, output gradient) to the projection's queue."""
@@ -163,7 +203,8 @@ def _stream_step(model, lr):
     end. Works with gradient checkpointing and with a projection called several times per step (for example a
     chunked loss): its update waits for the last call's backward.
     """
-    layers, head, embedding = _projections(model, allow_training=True)
+    layers, head, embedding = _projections(model, allow_training=True, allow_bf16=True)
+    # bfloat16 weights: no fp32 master copy; every update is rounded stochastically (unbiased), computed in fp32.
     matrices = [head, *layers]
     calls = {m: 0 for m in matrices}
     queued = {m: [] for m in matrices}
@@ -173,6 +214,8 @@ def _stream_step(model, lr):
 
     def factors(module, x, dy):
         x, dy = x.flatten(0, -2), dy.flatten(0, -2)
+        if x.dtype == torch.bfloat16:  # accumulate the update in fp32
+            x, dy = x.float(), dy.float()
         # HF Conv1D stores [in, out]. The LM head stores [out, in].
         return (dy.T, x) if module is head else (x.T, dy)
 
@@ -193,10 +236,15 @@ def _stream_step(model, lr):
     def flush(module):
         weight = module.weight
         if module in dense:
-            weight.add_(dense.pop(module), alpha=-lr)
+            _sr_add_(weight, dense.pop(module), alpha=-lr)
         for x, dy in queued[module]:
             left, right = factors(module, x, dy)
-            weight.addmm_(left, right, alpha=-lr)
+            if left.shape[0] * right.shape[1] > _SR_BLOCK and weight.dtype == torch.bfloat16:
+                _sr_addmm_(weight, left, right, alpha=-lr)  # row blocks of the weight
+            elif weight.dtype == torch.bfloat16:
+                _sr_add_(weight, left @ right, alpha=-lr)
+            else:
+                weight.addmm_(left, right, alpha=-lr)
         queued[module].clear()
 
     def gate(module):
@@ -213,9 +261,17 @@ def _stream_step(model, lr):
         if calls[head] or queued[head] or head in dense:
             raise RuntimeError("direct stream: embedding gradient arrived before the output head finished")
         unique, inverse = torch.unique(ids.reshape(-1), return_inverse=True)
-        rows = grad.new_zeros((len(unique), grad.shape[-1]))
-        rows.index_add_(0, inverse, grad.reshape(-1, grad.shape[-1]))
-        embedding.weight.index_add_(0, unique, rows, alpha=-lr)
+        acc = torch.float32 if grad.dtype == torch.bfloat16 else grad.dtype
+        rows = grad.new_zeros((len(unique), grad.shape[-1]), dtype=acc)
+        rows.index_add_(0, inverse, grad.reshape(-1, grad.shape[-1]).to(acc))
+        w = embedding.weight
+        if w.dtype == torch.bfloat16:
+            new = w[unique].float().add_(rows, alpha=-lr)
+            part = torch.empty_like(w[unique])
+            _round_into(part, new)
+            w[unique] = part
+        else:
+            w.index_add_(0, unique, rows, alpha=-lr)
         state["embedding"] = True
 
     def before(module, args):
@@ -245,7 +301,7 @@ def _stream_step(model, lr):
             with torch.no_grad():
                 for p in model.parameters():
                     if p.grad is not None:
-                        p.add_(p.grad, alpha=-lr)
+                        _sr_add_(p, p.grad, alpha=-lr)
         finally:
             state["backward"] = False
             for m in matrices:
