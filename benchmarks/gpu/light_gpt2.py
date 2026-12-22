@@ -222,7 +222,7 @@ def run(base, mode, lr, seed, batches, val, args):
     t = sorted(times[2:]) or [None]
     return dict(kind="light", mode=mode, lr=lr, seed=seed, steps=len(batches), curve=curve,
                 final=curve[-1][1] if curve else None, median_step_s=t[len(t) // 2],
-                total_s=sum(times), stat_s=stat_s,
+                total_s=sum(times), step_s=times, stat_s=stat_s,
                 peak_bytes=peak, error=err)
 
 
