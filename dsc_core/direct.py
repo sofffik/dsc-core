@@ -137,7 +137,7 @@ def _round_into(dest, value, generator=None):
 
 
 @torch.no_grad()
-def _sr_addmm_(weight, left, right, alpha):
+def _sr_addmm_(weight, left, right, alpha, generator=None):
     """weight += alpha * left @ right, rounded stochastically when weight is bfloat16 (row blocks)."""
     if weight.dtype != torch.bfloat16:
         weight.addmm_(left, right, alpha=alpha)
@@ -148,11 +148,11 @@ def _sr_addmm_(weight, left, right, alpha):
         # The product runs on bfloat16 tensor cores (fp32 accumulation inside), like autograd's own weight
         # gradient; only the update itself is formed in fp32 and rounded stochastically.
         value = part.float().add_((left[r:r + rows] @ right).float(), alpha=alpha)
-        _round_into(part, value)
+        _round_into(part, value, generator)
 
 
 @torch.no_grad()
-def _sr_add_(weight, delta, alpha):
+def _sr_add_(weight, delta, alpha, generator=None):
     """weight += alpha * delta (any shape), stochastic rounding for bfloat16."""
     if weight.dtype != torch.bfloat16:
         weight.add_(delta, alpha=alpha)
@@ -160,7 +160,7 @@ def _sr_add_(weight, delta, alpha):
     flat, d = weight.view(-1), delta.reshape(-1)
     for r in range(0, flat.numel(), _SR_BLOCK):
         part = flat[r:r + _SR_BLOCK]
-        _round_into(part, part.float().add_(d[r:r + _SR_BLOCK].float(), alpha=alpha))
+        _round_into(part, part.float().add_(d[r:r + _SR_BLOCK].float(), alpha=alpha), generator)
 
 
 class _Tap(torch.autograd.Function):

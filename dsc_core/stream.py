@@ -79,6 +79,9 @@ def stream_step(model, lr):
     rows = {k: [] for k in groups}       # embedding (ids, output gradient) waiting for the matrix calls
     state = dict(backward=False)
     handles = []
+    # Stochastic rounding draws from its own generator, so it does not shift dropout or data sampling.
+    rng = torch.Generator(device=params[0].device)
+    rng.manual_seed(0x5D5C)
 
     def factors(kind, x, dy):
         x, dy = x.flatten(0, -2), dy.flatten(0, -2)
@@ -93,7 +96,7 @@ def stream_step(model, lr):
         total.index_add_(0, inverse, grad.reshape(-1, grad.shape[-1]).to(acc))
         if weight.dtype == torch.bfloat16:
             part = torch.empty_like(weight[unique])
-            _round_into(part, weight[unique].float().add_(total, alpha=-lr))
+            _round_into(part, weight[unique].float().add_(total, alpha=-lr), rng)
             weight[unique] = part
         else:
             weight.index_add_(0, unique, total, alpha=-lr)
@@ -102,13 +105,19 @@ def stream_step(model, lr):
     def flush(key):
         weight = groups[key][0]
         if key in dense:
-            _sr_add_(weight, dense.pop(key), alpha=-lr)
-        for kind, x, dy in queued[key]:
-            left, right = factors(kind, x, dy)
-            if weight.dtype == torch.bfloat16:
-                _sr_addmm_(weight, left, right, alpha=-lr)
-            else:
-                weight.addmm_(left, right, alpha=-lr)
+            # One rounding per step: the last call joins the sum of the earlier ones.
+            total = dense.pop(key)
+            for kind, x, dy in queued[key]:
+                left, right = factors(kind, x, dy)
+                total.add_(left @ right)
+            _sr_add_(weight, total, alpha=-lr, generator=rng)
+        else:
+            for kind, x, dy in queued[key]:
+                left, right = factors(kind, x, dy)
+                if weight.dtype == torch.bfloat16:
+                    _sr_addmm_(weight, left, right, alpha=-lr, generator=rng)
+                else:
+                    weight.addmm_(left, right, alpha=-lr)
         queued[key].clear()
         for ids, grad in rows[key]:
             add_rows(weight, ids, grad)
@@ -127,9 +136,9 @@ def stream_step(model, lr):
             # Not the last call: the old weight is still needed. Sum into one weight-sized buffer instead of
             # holding these factors (for an output head, a vocabulary-wide dY per call).
             left, right = factors(kind, x, dy)
+            # Summed in the weight's own dtype: for bfloat16 the same precision as autograd's own gradient
+            # accumulation, and half the memory of an fp32 buffer (206 MB for GPT-2 medium's head).
             product = left @ right
-            if product.dtype == torch.bfloat16:
-                product = product.float()
             if key in dense:
                 dense[key].add_(product)
             else:
@@ -176,7 +185,7 @@ def stream_step(model, lr):
 
     @torch.no_grad()
     def in_backward(p):
-        _sr_add_(p, p.grad, alpha=-lr)
+        _sr_add_(p, p.grad, alpha=-lr, generator=rng)
         p.grad = None
 
     def step(loss):
@@ -188,7 +197,7 @@ def stream_step(model, lr):
             with torch.no_grad():
                 for p in params:
                     if p.grad is not None:
-                        _sr_add_(p, p.grad, alpha=-lr)
+                        _sr_add_(p, p.grad, alpha=-lr, generator=rng)
         finally:
             state["backward"] = False
             for k in groups:

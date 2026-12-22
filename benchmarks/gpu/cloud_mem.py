@@ -20,8 +20,12 @@ METHODS = ["torch_sgd", "torch_adamw", "torch_sgd_bf16", "torch_adamw_bf16", "lo
            "optimi_adamw_bf16", "dsc_stream", "dsc_stream_bf16"]
 
 
-def chunked_loss(model, tokens, chunk=256):
+def chunked_loss(model, tokens, logits=1 << 25):
+    """Mean next-token loss with at most `logits` vocabulary scores alive at a time (2^25 = 128 MB in fp32):
+    16-64 positions per chunk for Qwen's 151,936-word vocabulary at batch 4."""
     dev = model.get_output_embeddings().weight.device
+    vocab = model.get_output_embeddings().weight.shape[0]
+    chunk = max(16, logits // (vocab * tokens.shape[0]))
     x, y = tokens[:, :-1].to(dev), tokens[:, 1:].to(dev)
     h = model.base_model(input_ids=x, use_cache=False).last_hidden_state
     head = model.get_output_embeddings()
