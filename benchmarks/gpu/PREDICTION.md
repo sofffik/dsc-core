@@ -61,3 +61,17 @@ read off the method's curve).
     are edited (dropped reasoning, truncation).
 20. Decision rule: a GPU comparison of `prefix` / plain shared prefix vs AMP training is worth a T4 slot only for a
     dataset with >= 30 % repeated tokens AFTER the strongest no-tree baseline (one sequence per linear trajectory).
+
+## Peak memory of one step (`mem_gpt2.py`, laptop RTX 4050 6 GB, fp32; written ~12:10 before the run)
+
+Sofi's point after the first laptop run: the update-in-backward paths must save memory, and they did not at
+2 x 1024 tokens. Reason: there the peak is activations + vocabulary logits (~3 GB), gradients are 0.5 GB.
+21. 1 x 128 tokens, no checkpointing: gradients dominate. GPT-2 small peak: fused SGD ~1.1 GB, in-backward /
+    direct / LOMO / Optimi ~0.6-0.7 GB (-35..-45 %). AdamW fused ~2.1 GB vs Optimi release ~1.6 GB (-25 %).
+22. Medium (355M): fused SGD ~2.9 GB vs gradient release ~1.6 GB; fused AdamW does not fit (OOM), Optimi AdamW
+    release ~4.4 GB fits or just misses.
+23. Large (774M, 3.1 GB of weights): fused SGD OOM; in-backward, direct, LOMO, Optimi SGD fit (~3.3-3.6 GB).
+    This is the practical claim: a model twice as large trains on the same card.
+24. 2 x 1024 without checkpointing: no saving (as measured); with checkpointing the saving returns (~0.5 GB small).
+25. DSC direct and checkpointing may break (forward hooks fire twice on recompute): recorded as an error, not
+    hidden. The capability is LOMO's published claim (2023), so a pass means parity, not something new.
