@@ -49,3 +49,15 @@ read off the method's curve).
 15. SOAP (best rate) beats AdamW by 0.5-2 % at equal steps but costs +40-100 % time a step (QR of 3072 x 3072
     bases every 10 steps), so it loses at equal time.
 16. If DSC Light passes rule 13, the next check is the random-rotation control (rand10) and code data.
+
+## Long shared beginnings in real open data (`prefix_scan.py`, CPU; written ~11:55 before the run)
+
+17. OASST1 conversation trees (threads of trees with more than one thread): 40-60 % of tokens repeated;
+    threads are short, so 2k / 4k / 8k caps give nearly the same number.
+18. UltraFeedback, 4 completions per prompt: 15-30 % repeated (prompts are short next to the answers).
+19. Agent trajectories split into one sample per model call: 80-95 % repeated, BUT each call's text extends the
+    previous one in ~100 % of cases, so one sequence per trajectory with a loss mask already removes the repeats:
+    a prefix tree beats that strong baseline only where contexts branch (several rollouts per prompt, siblings) or
+    are edited (dropped reasoning, truncation).
+20. Decision rule: a GPU comparison of `prefix` / plain shared prefix vs AMP training is worth a T4 slot only for a
+    dataset with >= 30 % repeated tokens AFTER the strongest no-tree baseline (one sequence per linear trajectory).
