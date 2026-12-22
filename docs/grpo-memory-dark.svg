@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="432" viewBox="0 0 880 432" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" role="img" aria-label="Peak GPU memory of one GRPO step. Usual trainer: out of memory with every optimizer. With the DSC Core shared prompt: AdamW 4.10 GB, AdaLomo 2.47, LOMO 1.96, streamed Adafactor 1.79, direct-stream SGD 1.76 GB.">
+<text x="24" y="38" font-size="20" font-weight="600" fill="#f0f6fc">One GRPO step on a 6 GB laptop GPU</text>
+<text x="24" y="62" font-size="13" fill="#9198a1">Peak memory · Qwen2.5-0.5B shape, bf16 · prompt 2,048 tokens + 8 completions × 256 · gradient checkpointing · RTX 4050 Laptop</text>
+<text x="24" y="108" font-size="11.5" font-weight="600" letter-spacing="0.06em" fill="#9198a1">USUAL TRAINER<tspan font-weight="400" letter-spacing="0" fill="#656c76" dx="10">8 separate sequences · 18,432 positions</tspan></text>
+<text x="24" y="138.5" font-size="14" fill="#f0f6fc">Any optimizer</text>
+<rect x="232" y="128.0" width="480" height="12" rx="6.0" fill="#21262d"/>
+<rect x="232" y="128.0" width="0" height="12" rx="6.0" fill="#eb6263"><animate attributeName="width" values="0;480.0" dur="1.1s" begin="0.20s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/></rect>
+<g opacity="0"><animate attributeName="opacity" values="0;1" dur="0.35s" begin="1.25s" fill="freeze"/><circle cx="740" cy="134" r="7" fill="#eb6263"/><path d="M737.5 131.5l5 5m0 -5l-5 5" stroke="#0d1117" stroke-width="1.6" stroke-linecap="round"/><text x="856" y="138.5" font-size="14" font-weight="600" text-anchor="end" fill="#f0f6fc">out of memory</text></g>
+<text x="24" y="186" font-size="11.5" font-weight="600" letter-spacing="0.06em" fill="#9198a1">WITH THE DSC CORE SHARED PROMPT<tspan font-weight="400" letter-spacing="0" fill="#656c76" dx="10">prompt once + 8 completions · 4,096 positions</tspan></text>
+<text x="24" y="218.5" font-size="14" font-weight="400" fill="#f0f6fc">AdamW</text>
+<rect x="232" y="208.0" width="480" height="12" rx="6.0" fill="#21262d"/>
+<rect x="232" y="208.0" width="0" height="12" rx="6.0" fill="#4a535d"><animate attributeName="width" values="0;327.7" dur="0.9s" begin="1.50s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/></rect>
+<text x="856" y="218.5" font-size="14" font-weight="400" text-anchor="end" font-variant-numeric="tabular-nums" fill="#f0f6fc" opacity="0">4.10 GB<animate attributeName="opacity" values="0;1" dur="0.35s" begin="2.20s" fill="freeze"/></text>
+<text x="24" y="254.5" font-size="14" font-weight="400" fill="#f0f6fc">AdaLomo</text>
+<rect x="232" y="244.0" width="480" height="12" rx="6.0" fill="#21262d"/>
+<rect x="232" y="244.0" width="0" height="12" rx="6.0" fill="#4a535d"><animate attributeName="width" values="0;197.7" dur="0.9s" begin="1.62s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/></rect>
+<text x="856" y="254.5" font-size="14" font-weight="400" text-anchor="end" font-variant-numeric="tabular-nums" fill="#f0f6fc" opacity="0">2.47 GB<animate attributeName="opacity" values="0;1" dur="0.35s" begin="2.32s" fill="freeze"/></text>
+<text x="24" y="290.5" font-size="14" font-weight="400" fill="#f0f6fc">LOMO</text>
+<rect x="232" y="280.0" width="480" height="12" rx="6.0" fill="#21262d"/>
+<rect x="232" y="280.0" width="0" height="12" rx="6.0" fill="#4a535d"><animate attributeName="width" values="0;156.8" dur="0.9s" begin="1.74s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/></rect>
+<text x="856" y="290.5" font-size="14" font-weight="400" text-anchor="end" font-variant-numeric="tabular-nums" fill="#f0f6fc" opacity="0">1.96 GB<animate attributeName="opacity" values="0;1" dur="0.35s" begin="2.44s" fill="freeze"/></text>
+<text x="24" y="326.5" font-size="14" font-weight="600" fill="#f0f6fc">Streamed Adafactor<tspan fill="#9198a1" font-weight="400" font-size="12" dx="6">DSC</tspan></text>
+<rect x="232" y="316.0" width="480" height="12" rx="6.0" fill="#21262d"/>
+<rect x="232" y="316.0" width="0" height="12" rx="6.0" fill="#338ced"><animate attributeName="width" values="0;143.1" dur="0.9s" begin="1.86s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/></rect>
+<text x="856" y="326.5" font-size="14" font-weight="600" text-anchor="end" font-variant-numeric="tabular-nums" fill="#f0f6fc" opacity="0">1.79 GB<animate attributeName="opacity" values="0;1" dur="0.35s" begin="2.56s" fill="freeze"/></text>
+<text x="24" y="362.5" font-size="14" font-weight="600" fill="#f0f6fc">direct-stream SGD<tspan fill="#9198a1" font-weight="400" font-size="12" dx="6">DSC</tspan></text>
+<rect x="232" y="352.0" width="480" height="12" rx="6.0" fill="#21262d"/>
+<rect x="232" y="352.0" width="0" height="12" rx="6.0" fill="#338ced"><animate attributeName="width" values="0;140.8" dur="0.9s" begin="1.98s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/></rect>
+<text x="856" y="362.5" font-size="14" font-weight="600" text-anchor="end" font-variant-numeric="tabular-nums" fill="#f0f6fc" opacity="0">1.76 GB<animate attributeName="opacity" values="0;1" dur="0.35s" begin="2.68s" fill="freeze"/></text>
+<text x="232.0" y="396" font-size="11" fill="#656c76" text-anchor="start">0</text>
+<text x="712.0" y="396" font-size="11" fill="#656c76" text-anchor="end">6 GB card</text>
+<text x="372.8" y="396" font-size="11.5" font-weight="600" fill="#9198a1" text-anchor="middle" opacity="0">↑ 2.3× less than AdamW<animate attributeName="opacity" values="0;1" dur="0.35s" begin="2.90s" fill="freeze"/></text>
+<text x="24" y="420" font-size="11" fill="#656c76">Track = the whole 6 GB card. Measured run, random weights of the stated shape; shared-prompt log-probs and gradients equal separate sequences.</text>
+</svg>
