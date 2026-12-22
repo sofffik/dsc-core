@@ -107,7 +107,7 @@ def main():
     B.ARGS = argparse.Namespace(batch=a.group, length=a.prompt + a.completion)
     torch.cuda.set_per_process_memory_fraction(a.fraction)
     info = dict(gpu=torch.cuda.get_device_name(), total_bytes=torch.cuda.get_device_properties(0).total_memory,
-                torch=torch.__version__)
+                torch=torch.__version__, cuda=torch.version.cuda, cudnn=torch.backends.cudnn.version())
     print(json.dumps(info), flush=True)
     with open(a.out, "a") as f:
         f.write(json.dumps(info) + "\n")

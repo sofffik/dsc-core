@@ -69,16 +69,18 @@ class Adafactor:
     relative_step=False, scale_parameter=False, warmup_init=False, beta1=None): factored second moments for
     matrices, a full one for vectors, update clipping at RMS `clip_threshold`.
 
-    For a streamed matrix the gradient G = sum dY^T X is never stored: three passes over row blocks of G
-    rebuilt from the held factors give the row/column mean squares, the update RMS for clipping, and the update
-    D_r^-1/2 G D_c^-1/2 itself. Memory is one block plus a row and a column vector per matrix; the cost is about
-    three weight-gradient products instead of one. A tied input/output embedding (and a reused module) is
+    The update needs three passes over a matrix's gradient G = sum dY^T X: the row/column mean squares, the
+    update RMS for clipping, and the update D_r^-1/2 G D_c^-1/2 itself. G of one matrix at a time is built once
+    and kept for the three passes when it takes at most `cache_bytes` (default 256 MiB, which covers every
+    projection of 7B-class models); a larger matrix is rebuilt from the held factors in row blocks for each pass,
+    three weight-gradient products instead of one. Gradients of other matrices are never stored. A tied input/output embedding (and a reused module) is
     summed into one weight-sized buffer first, as for SGD.
     """
     linear = False
 
-    def __init__(self, eps=1e-30, clip_threshold=1.0, decay_rate=-0.8, weight_decay=0.0):
+    def __init__(self, eps=1e-30, clip_threshold=1.0, decay_rate=-0.8, weight_decay=0.0, cache_bytes=1 << 28):
         self.eps, self.clip, self.decay, self.wd = eps, clip_threshold, decay_rate, weight_decay
+        self.cache_bytes = cache_bytes
         self.state = {}
 
     def _begin(self, p):
@@ -105,12 +107,19 @@ class Adafactor:
             st, beta = self._begin(w)
         rows_n, cols_n = w.shape
         acc = torch.float64 if w.dtype == torch.float64 else torch.float32
-        step = max(1, _BLOCK // cols_n)
-        spans = [(r0, min(rows_n, r0 + step)) for r0 in range(0, rows_n, step)]
+        if rows_n * cols_n * torch.finfo(acc).bits // 8 <= self.cache_bytes:
+            whole = block(0, rows_n)  # built once, reused by the three passes, updated in place by the last
+            block = lambda r0, r1, reuse=False: whole if reuse else whole.clone()  # noqa: E731
+            spans = [(0, rows_n)]
+        else:
+            step = max(1, _BLOCK // cols_n)
+            spans = [(r0, min(rows_n, r0 + step)) for r0 in range(0, rows_n, step)]
+            rebuild = block
+            block = lambda r0, r1, reuse=False: rebuild(r0, r1)  # noqa: E731
         row_sq = torch.empty(rows_n, dtype=acc, device=w.device)
         col_sq = torch.zeros(cols_n, dtype=acc, device=w.device)
         for r0, r1 in spans:
-            g2 = block(r0, r1).square()
+            g2 = block(r0, r1, reuse=True).square()  # reuse: read only, or the last pass
             row_sq[r0:r1] = g2.sum(1)
             col_sq += g2.sum(0)
         r = st.setdefault("row", torch.zeros(rows_n, dtype=acc, device=w.device))
@@ -124,7 +133,7 @@ class Adafactor:
             sq += block(r0, r1).mul_(rf[r0:r1]).mul_(cf).square().sum()
         scale = 1.0 / max(1.0, math.sqrt(sq.item() / w.numel()) / self.clip)
         for r0, r1 in spans:
-            apply(w, block(r0, r1).mul_(rf[r0:r1]).mul_(cf).mul_(scale), lr, r0)
+            apply(w, block(r0, r1, reuse=True).mul_(rf[r0:r1]).mul_(cf).mul_(scale), lr, r0)
 
 
 class _SGD:

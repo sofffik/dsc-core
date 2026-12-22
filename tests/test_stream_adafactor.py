@@ -23,7 +23,7 @@ def causal(model, tokens):
 class StreamAdafactorTest(unittest.TestCase):
     lr = 0.01
 
-    def compare(self, base, data, loss_fn, ckpt=False, wd=0.0):
+    def compare(self, base, data, loss_fn, ckpt=False, wd=0.0, cache_bytes=1 << 28):
         a, b = copy.deepcopy(base), copy.deepcopy(base)
         if ckpt:
             for m in (a, b):
@@ -35,7 +35,7 @@ class StreamAdafactorTest(unittest.TestCase):
             loss_fn(a, x).backward()
             ref.step()
             ref.zero_grad()
-        opt = Adafactor(weight_decay=wd)
+        opt = Adafactor(weight_decay=wd, cache_bytes=cache_bytes)
         with stream_step(b, self.lr, opt) as step:
             for x in data:
                 step(loss_fn(b, x))
@@ -58,6 +58,14 @@ class StreamAdafactorTest(unittest.TestCase):
 
     def test_gpt2_chunked_checkpointed_weight_decay(self):
         self.compare(*self.gpt2(), chunked_loss, ckpt=True, wd=0.1)
+
+    def test_llama_untied_rebuilt_blocks(self):
+        torch.manual_seed(1)
+        cfg = LlamaConfig(vocab_size=97, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                          num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=64,
+                          tie_word_embeddings=False)
+        model = LlamaForCausalLM(cfg).double().eval()
+        self.compare(model, [torch.randint(0, 97, (2, 30)) for _ in range(3)], causal, cache_bytes=0)
 
     def test_llama_untied(self):
         torch.manual_seed(1)
@@ -85,7 +93,7 @@ class StreamAdafactorTest(unittest.TestCase):
         old = s._BLOCK
         s._BLOCK = 50  # force many row blocks
         try:
-            self.compare(*self.gpt2(), plain_loss)
+            self.compare(*self.gpt2(), plain_loss, cache_bytes=0)  # rebuild every block in each pass
         finally:
             s._BLOCK = old
 

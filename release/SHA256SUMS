@@ -4,11 +4,11 @@ bc33c1a9d88911ebcd7f87c049ca510b65228ccd2b55cb07542efa883ea48784  release/transf
 e58103785015e49ee3e9ece39070fd31d297955eff289172b70dd4c025d7eede  release/before.py
 80a158aed61ad229b2c0f66202f9f2c208e79e98761b45322860880a36102216  release/dsc_core-0.2.0-py3-none-any.whl
 17940e66f4316572b8f564e12d7d32581af35fa7dfb46b02c4fa3e7d5497cbbb  docs/DSC-Core-0.2-Guide.pdf
-b785431f09ca1729646cb08997d11dfb4096e5240c1e7ee7820ebe8319262eb4  examples/DSC-Core-GPU.ipynb
+cb7135f9cb53a100133c408f3983cceaaad5cc55342a99360586b4dfedd7b8f2  examples/DSC-Core-GPU.ipynb
 f67180b960fcd890f998ca33948ae5329a084bdcfc792784095809c454ac1fc7  release/dsc_core-0.2.1-py3-none-any.whl
 f800508bc1cbaf14b065872854a695ee440287b75f3e6cd2aa57be010ec9c433  release/dsc_core-0.2.2-py3-none-any.whl
-c688351fa7c52e5e84caca3e735b9bf913c9521bdaedb91301f9d5228adabcee  examples/DSC-Core-Speed.ipynb
-49193b380808c655a30d8f0abd7a3e67d924cab159d9a8fdda05366d71351c98  examples/DSC-Core-Controls.ipynb
+ccb599466e9d6c17400c15b984398dac39898b2f911c15914f4d1797759667de  examples/DSC-Core-Speed.ipynb
+5eadebe0776c214bba98f99ba2e9baa4de06d5b310ef56c7f115523cd9259fb4  examples/DSC-Core-Controls.ipynb
 528f10c66b619b45386e3e92c3fef0821e2a059c27357d68d8bf3901e3676856  release/dsc_core-0.3.0-py3-none-any.whl
 08e3014c715fecc8e2b8441edaee11500d5e2effb3505aa36c8e94c3787c74f6  release/dsc_core-0.4.0-py3-none-any.whl
 a06fac4b0f593ead1ce4f07c197174fb4a8f101d7e3aed6078616454922c057e  release/dsc_core-0.5.0-py3-none-any.whl
@@ -16,5 +16,5 @@ a06fac4b0f593ead1ce4f07c197174fb4a8f101d7e3aed6078616454922c057e  release/dsc_co
 14534b7295f89acd65247e2dd0fa766001dabfd71acb4f93e9ced121a6ab07c9  release/dsc_core-0.7.0-py3-none-any.whl
 e59a27d934fe6e211ddcbf10bd70cb6a51805f478ec2e29346d090041319555f  release/dsc_core-0.8.0-py3-none-any.whl
 96535c99a6ef044480eb89eb9012f3328d5fe822a156ca67c4122c497089e8bd  release/dsc_core-0.8.1-py3-none-any.whl
-343e093023a3c38bb697e87dcd4afb14a03c10c70e104d4e70f157f0ddd9d62c  examples/DSC-Core-Both.ipynb
+80f8f35acb0f38782014100a922d7d34cdb496487774fd002cee31d9b4fba480  examples/DSC-Core-Both.ipynb
 174c1caf31306d712acd5f7c0df639cd69698a7fd70d5ceedf7aab18752a37db  release/dsc_core-0.9.0-py3-none-any.whl

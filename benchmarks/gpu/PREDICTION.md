@@ -162,3 +162,17 @@ Shared log-probs and gradients equal separate ones in fp64 tests.
     attention to the prompt is the same work).
 47. 1.5B (3.1 GB of bf16 weights): only shared + stream / stream Adafactor / LOMO fit in 6 GB.
 48. Decision: if 45 holds, the combined path is the package's main use; the next bar is Unsloth GRPO on Colab T4.
+
+## Job J: streamed Adafactor builds each matrix gradient once (laptop RTX 4050, written 2026-12-22 17:10)
+
+Change: a matrix gradient of at most 256 MiB (every projection of Qwen2.5-0.5B/1.5B; not the tied
+vocabulary matrix, which already has a dense buffer) is built once and kept for the three Adafactor passes,
+instead of being rebuilt in row blocks for each pass. Exactness tests unchanged (both paths tested).
+
+49. 1.5B shared, stream Adafactor: step 12.2 s -> 5-6.5 s (SGD 4.2 s + the elementwise passes); peak 4.36 GB ->
+    at most +0.1 GB (one 55 MB MLP gradient plus one clone).
+50. 0.5B shared, stream Adafactor: step 2.39 s -> 1.8-2.1 s; peak 1.79 GB -> at most 1.85 GB.
+51. 1.5B shared, LOMO and AdaLomo fit (LOMO ~4.3 GB, AdaLomo ~4.6 GB: its dense vocabulary gradient,
+    233 M x 2 bytes). 1.5B separate is not run: every 0.5B separate row was already out of memory.
+52. Decision: if 49 holds, the Adafactor speed note in the README becomes "about 1.3x SGD"; if the step stays
+    above 8 s, profile before any further change.
