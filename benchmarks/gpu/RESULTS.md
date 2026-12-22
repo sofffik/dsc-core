@@ -85,6 +85,28 @@ Never worse than LOMO in these runs. The large saving at short length comes from
 gradient (LOMO builds each one, and the tied 50257 x d one lives through the whole backward); at long length the
 activations dominate and the gain is the head/embedding gradient only. Speed not yet measured (T4 job A).
 
+### bfloat16 weights without an fp32 copy ([raw](results/laptop-rtx4050-memory-bf16.jsonl))
+
+`direct-stream` keeps bfloat16 weights and rounds every update stochastically (unbiased; own random generator,
+one rounding per weight per step). Baselines on bfloat16 weights: LOMO (no compensation), Optimi SGD (Kahan
+summation, one extra bf16 buffer), fused torch SGD (round to nearest). Checkpointing + chunked loss; peak GB / step s.
+
+| GPT-2, tokens | `direct-stream` bf16 | LOMO bf16 | Optimi SGD bf16 | torch SGD bf16 | `direct-stream` fp32 |
+| --- | --- | --- | --- | --- | --- |
+| medium, 1 x 128 | **0.78** / 0.25 | 1.08 / 0.49 | 1.65 / 0.19 | 1.55 / 0.17 | 1.45 / 0.16 |
+| large, 1 x 128 | **1.60** / 0.37 | 2.00 / 0.60 | 3.36 / 0.98 | 3.25 / 0.30 | 3.10 / 0.24 |
+| medium, 2 x 1024 | 1.20 / 0.64 | 1.19 / 0.57 | 1.85 / 0.53 | 1.49 / 0.52 | 2.06 / 1.33 |
+| large, 2 x 1024 | 2.12 / 1.24 | 2.12 / 1.13 | | 3.16 / 1.09 | 3.98 / 2.82 |
+
+- Halves memory against fp32 at every size; 20-28 % below LOMO bf16 at 1 x 128, equal at 2 x 1024 (step 9-12 %
+  slower there: the rounding passes).
+- Memory alone does not settle it: LOMO bf16 and torch bf16 lose updates smaller than bf16 resolution. Quality is
+  job F (real GPT-2, WikiText, 200 steps). On a tiny CPU model the stochastic rounding run stayed 0.003 from fp64
+  SGD on a 0.71 loss drop; round-to-nearest bf16 drifted 0.028.
+- An independent review found three ways `direct-stream` could fail (a weight also read outside its module gave a
+  silently wrong update; a bias-free first layer on raw inputs was refused; a module whose output never reaches the
+  loss raised a false error); fixed before the cloud runs, see the commit log.
+
 ## 2. Colab Tesla T4 (16 GB) — real GPT-2 weights, WikiText-103, NumPy code, Flask revisions
 
 ### AdamW vs DSC Light, GPT-2 small fine-tuning on WikiText-103 ([raw](results/t4-optim-adamw-light.jsonl))
