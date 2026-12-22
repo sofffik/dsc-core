@@ -41,6 +41,41 @@ Time a step relative to all rows, median of 3 paired seeds; all methods match th
 <= 3e-6. *Two of three seeds were 5x slower for the two methods whose tensor shapes change every step, with the
 6 GB card near full (4.7 GB peak): most likely Windows spilling GPU memory to system RAM; to be checked on the T4.
 
+### Peak memory of one step ([raw](results/laptop-rtx4050-memory.jsonl), `mem_gpt2.py`)
+
+fp32, random weights, 3 steps, allocator capped at the card's 6 GB (`set_per_process_memory_fraction(1.0)`;
+without the cap Windows silently spills into system RAM and nothing runs out of memory). Peak GB, OOM = does not fit.
+
+| model, tokens | fused torch SGD | DSC in-backward | LOMO | Optimi SGD | DSC `direct` | fused AdamW | Optimi AdamW (release) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| small 124M, 1 x 128 | 1.25 | 0.93 | 0.93 | 0.93 | **0.70** | 2.18 | 1.86 |
+| medium 355M, 1 x 128 | 3.07 | 1.94 | 1.94 | 1.94 | **1.76** | 5.71 | 4.58 |
+| large 774M, 1 x 128 | **OOM** | 3.90 | 3.91 | 3.90 | **3.71** | OOM | OOM |
+| small, 2 x 1024 | 3.62 | 3.62 | 3.62 | 3.62 | 3.63 | 4.55 | 4.56 |
+| small, 2 x 1024, checkpointing + chunked loss | 1.16 | 1.02 | 1.02 | 1.02 | refuses | 2.09 | 1.95 |
+| medium, 2 x 1024, checkpointing + chunked loss | 2.94 | 2.15 | 2.15 | 2.15 | refuses | 5.59 | 4.80 |
+| large, 2 x 1024, checkpointing + chunked loss | OOM | 4.11 | 4.11 | 4.11 | refuses | OOM | OOM |
+
+- Releasing gradients during backward lets GPT-2 large train on a 6 GB card where fused torch SGD runs out of
+  memory: 2.2x the parameters on the same card. LOMO and Optimi do the same; this is their published claim.
+- DSC `direct` needs 5-25 % less than LOMO / Optimi at 1 x 128 (no dense gradient at all, including the tied
+  50257 x d head/embedding matrix), but refuses checkpointing and chunked losses.
+- Nothing helps at 2 x 1024 without checkpointing and a chunked loss: the vocabulary logits and activations make
+  the peak before any gradient exists. The DSC AdamW path (`foreach=False`) saves nothing.
+- Training-mode losses of all SGD paths agree to 4 decimals (same seed, same batches).
+
 ## 2. Colab Tesla T4 (16 GB) — real GPT-2 weights, WikiText-103, NumPy code, Flask revisions
 
-Pending (queued behind another session's job).
+### AdamW vs DSC Light, GPT-2 small fine-tuning on WikiText-103 ([raw](results/t4-optim-adamw-light.jsonl))
+
+8 x 512 tokens, 150 steps, 3 seeds, held-out loss on 32 rows. Rule written before the run: the method's best lr
+must beat AdamW's best lr on 3/3 seeds at equal steps AND at equal wall-clock.
+
+| lr | AdamW | DSC Light, equal steps | DSC Light at AdamW's wall-clock (step ~130 of 150) |
+| --- | --- | --- | --- |
+| 1e-4 (best for both) | 3.1309 | 3.1286, -0.07 %, 3/3 seeds | +0.14..+0.30 %, worse on 3/3 |
+| 3e-4 | 3.1807 | 3.1561, -0.77 %, 3/3 seeds | -0.48..-0.57 %, better on 3/3 |
+
+Step time 1.215 s vs 1.318 s (+8.5 %); peak 7.8 vs 8.8 GB. **Fails the rule** (loses at equal time at the best
+lr). Prediction 13 (-0.5..-2 %) was 10x too optimistic for fine-tuning a pretrained model for 150 steps; her
+earlier -4..-17 % were from-scratch runs. It is clearly more tolerant of a large learning rate.

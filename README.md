@@ -72,7 +72,7 @@ A Tesla T4 run with real GPT-2 weights is pending.
 - The older GPT-2 timings are CPU measurements at 8 rows x 16 tokens. They say little about training at 512-4096 tokens.
 - Their reference, `foreach=False` SGD, is the slowest PyTorch SGD. Several rest on one or two short runs.
 - `direct` is plain SGD only, fp32 or fp64. `direct` and `prefix` refuse mixed precision, which was about 1.8x faster on the RTX 4050.
-- No memory saving was measured at 2 rows x 1024 tokens on the RTX 4050.
+- Memory: on a 6 GB RTX 4050, `in-backward` and `direct` train GPT-2 large (fp32) where fused `torch` SGD runs out of memory; `direct` needs 5-25 % less than LOMO / Optimi at 1 x 128 tokens. At 2 x 1024 tokens nothing saves memory without gradient checkpointing and a chunked loss, and `direct` refuses both (`direct-stream`, on this branch, accepts them).
 - Repeated-input methods (grouping, prefix sharing, edit reuse) only help when inputs repeat.
 - `prefix` is limited to 4,096 inputs and 1,024 tree nodes.
 - On the file-revision input test, two of three seeds were 5x slower for `torch.unique` and the plain shared prefix; the cause is not confirmed.
