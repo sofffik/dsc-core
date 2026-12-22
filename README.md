@@ -39,14 +39,10 @@ The Qwen2.5-1.5B shape (3.1 GB of weights) also trains on the same card with the
 `direct-stream` SGD (4.2 s per step), 4.36 GB with streamed Adafactor (12.2 s per step: its three passes over each
 gradient product make it about 3x slower than SGD at this size).
 
-```mermaid
-flowchart LR
-    P["prompt<br/>2,048 tokens"] --> S["one packed stream<br/>prompt + 8 x 255 tokens"]
-    C["8 completions<br/>256 tokens each"] --> S
-    S --> L["each layer: projections see<br/>every prompt token once;<br/>attention: completion -> prompt + itself"]
-    L --> B["backward: W -= lr x f(X^T dY)<br/>applied as soon as dX exists"]
-    B --> N["no stored weight gradients,<br/>4,096 instead of 18,432 token activations"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.svg">
+  <img src="docs/how-it-works-light.svg" width="880" alt="How one GRPO step fits: the usual trainer copies the prompt into 8 sequences and keeps every weight gradient until the optimizer step, and runs out of a 6 GB card; DSC Core runs the prompt once with 8 completions attached and updates each layer as soon as its gradient exists, 1.76 GB">
+</picture>
 
 ## Install
 
