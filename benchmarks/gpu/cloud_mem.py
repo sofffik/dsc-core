@@ -17,7 +17,8 @@ from torch.utils.checkpoint import checkpoint
 import bench_gpu as B
 
 METHODS = ["torch_sgd", "torch_adamw", "torch_sgd_bf16", "torch_adamw_bf16", "lomo_bf16", "optimi_sgd_bf16",
-           "optimi_adamw_bf16", "dsc_stream", "dsc_stream_bf16"]
+           "optimi_adamw_bf16", "dsc_stream", "dsc_stream_bf16",
+           "hf_adafactor_bf16", "adalomo_bf16", "dsc_stream_adafactor_bf16"]
 
 
 def chunked_loss(model, tokens, logits=1 << 25):
