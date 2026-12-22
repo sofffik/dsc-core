@@ -45,7 +45,21 @@ The Qwen2.5-1.5B shape (3.1 GB of weights) also trains on the same card with the
 | AdaLomo | 5.51 GB | 4.93 s |
 
 Streamed Adafactor first took 12.2 s here: it rebuilt each layer's gradient for each of its three passes. It now
-builds a gradient of up to 256 MiB once (every projection of a 7B-class model fits), for 0.04 GB more memory.
+builds a gradient of up to 320 MiB once (every projection of a 7B-class model fits), for 0.04 GB more memory.
+
+### Does it still learn?
+
+GRPO on real Qwen2.5-0.5B-Instruct, task "What is a * b?" for two-digit numbers, 4 prompts x 8 samples per step,
+500 steps, greedy accuracy on 300 held-out problems, Colab T4, fp32, one seed (about +-3 points of noise)
+([raw](benchmarks/gpu/results/t4-grpo-curve.jsonl)):
+
+| Update, lr 1e-6 | Accuracy, start | After 500 steps | Peak memory |
+| --- | --- | --- | --- |
+| `torch` AdamW (fused) | 38 % | 58 % | 9.42 GB |
+| **streamed Adafactor** | 38 % | **60 %** | **4.56 GB** |
+
+Streamed Adafactor is the recommended update for RL fine-tuning. `direct-stream` SGD is the memory floor: at the
+learning rates tried so far (0.03-0.3) it diverged; smaller ones are being measured.
 
 ## Install
 

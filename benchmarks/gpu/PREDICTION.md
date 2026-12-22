@@ -191,3 +191,14 @@ run; only the update differs (benchmarks/gpu/grpo_curve.py).
     that is too high shows as collapse of the reward, not as a slow rise.
 57. Decision: if 55 holds, the README recommends streamed Adafactor for RL fine-tuning and shows the curve; if 56
     holds, plain SGD is described as the memory floor, not the default.
+
+## Job H2: GRPO curves for SGD at usable learning rates (written 2026-12-22 21:20, after job H)
+
+Same setting as job H. In H, SGD at 0.03 / 0.1 / 0.3 collapsed to 0 % within 50 steps (no gradient clipping).
+Grid 1e-4, 3e-4, 1e-3, 3e-3.
+58. At least one of these does not collapse; 3e-3 still collapses.
+59. The best SGD ends 5-15 points below AdamW 1e-6 (58 %), i.e. at 43-53 %: one global step size for all weights
+    is a poor fit when gradient scales differ by layer.
+60. Decision: if 59 holds, README keeps "SGD = memory floor, Adafactor = default"; if SGD matches AdamW, the README
+    says so and the 0.7 GB difference becomes the headline.
+

@@ -124,6 +124,33 @@ weights, bfloat16, non-reentrant checkpointing, vocabulary scores in 128 MB chun
   of line with its 0.5B time and is probably the Windows driver spilling into system memory near the card limit;
   not investigated.
 
+### GRPO training curves, real Qwen2.5-0.5B-Instruct (job H, Colab T4, predictions 53-57, [raw](results/t4-grpo-curve.jsonl))
+
+Task "What is a * b?" for two-digit a, b, reward 1 for the exact product; 4 prompts x 8 samples per step, 500 steps,
+fp32, greedy accuracy on 300 held-out problems (none of them seen in training) every 50 steps, one seed. All prompts
+of a step go through one `batch_logprobs` call; sampling without the model's repetition penalty.
+
+| Update | lr | Step 0 | 100 | 200 | 300 | 400 | 500 | Peak | Update time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `torch` AdamW (fused) | 1e-6 | 38 % | 51 % | 51 % | 55 % | 59 % | **58 %** | 9.42 GB | 0.23 s |
+| **streamed Adafactor** | 1e-6 | 38 % | 44 % | 49 % | 50 % | 59 % | **60 %** | **4.56 GB** | 0.46 s |
+| `torch` AdamW (fused) | 3e-6 | 38 % | 33 % | 24 % | 38 % | 39 % | 35 % | 9.42 GB | 0.17 s |
+| streamed Adafactor | 3e-6 | 38 % | 34 % | 43 % | 43 % | 39 % | 41 % | 4.55 GB | 0.47 s |
+| `direct-stream` SGD | 0.03, 0.1, 0.3 | 38 % | 0 % | 0 % | 0 % | 0 % | 0 % | 3.80 GB | (no update once all rewards are 0) |
+
+One seed on 300 problems: about +-3 points of noise per value.
+
+- 53 (start accuracy 10-40 %): **passes**, 38 %.
+- 54 (AdamW 3e-6 gains >= 10 points): **fails**: 3e-6 is too large for both adaptive methods and goes nowhere; at
+  1e-6 AdamW gains 20 points.
+- 55 (Adafactor within 5 points of AdamW at 3e-6): **6 points apart, Adafactor ahead**; at the better lr 1e-6 they
+  end 2 points apart (60 vs 58 %), within the noise. Streamed Adafactor learns as well as AdamW with half the memory.
+- 56 (best SGD 5+ points below AdamW, a too-high lr shows as collapse): **the grid was wrong**: all three SGD lrs
+  collapse to 0 % within 50 steps, so this says nothing about SGD at a usable lr. My error: I took the lrs from
+  LOMO-style fine-tuning, which clips the gradient norm; this update does not. Rerun with 1e-4 .. 3e-3 (job H2,
+  prediction 58).
+- 57 (decision): the README recommends streamed Adafactor for RL fine-tuning; SGD stays the memory floor.
+
 ### bfloat16 weights without an fp32 copy ([raw](results/laptop-rtx4050-memory-bf16.jsonl))
 
 `direct-stream` keeps bfloat16 weights and rounds every update stochastically (unbiased; own random generator,
