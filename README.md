@@ -1,132 +1,101 @@
 # DSC Core 0.9.0
 
-**Dynamic Structural Compression for repeated text and code.** Edit one line near the start of a file. A simple cache forgets everything after that line. DSC Core can recognize an unchanged passage further down, even if it moved, and reuse earlier predictions there.
+**Dynamic Structural Compression for repeated text and code.** DSC Core avoids some repeated work when text or training examples repeat. It contains a small NumPy byte model that, after an edit, rescores only the positions whose 16-byte window changed (also after text moves), and tools for GPT-2 training in PyTorch: repeated rows run once, shared prefixes run once, and plain SGD can update weights without building dense gradients. Most of these are known techniques (see [Prior art](#prior-art)). The evidence is reviewed in [docs/REVIEW-2026-12-22.md](docs/REVIEW-2026-12-22.md).
 
-This standalone Python project includes a small neural network, a command-line interface, an editor example, a Git adapter and training experiments. The default package runs locally on CPU with NumPy. An optional three-layer PyTorch Transformer supports CPU and CUDA devices. MLCodec is only needed as an optional source of historical benchmark data.
+## Install
 
-**Current scope.** The small local model predicts the next byte from 16 previous bytes. It can measure how surprising the text is to that model. It cannot tell you whether a patch is correct, write code or assess a document's meaning. The edit timings apply to this local model. A model that reads the entire file may depend on every earlier edit.
-
-[Applications](docs/APPLICATIONS.md) · [Training guide](docs/TRAINING.md) · [PyTorch and CUDA](docs/PYTORCH.md) · [Measurements and reproduction](benchmarks/README.md) · [VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md)
-
-## Fine-tune GPT-2 on your own files
-
-Try [automatic update selection](docs/GPT2.md#choose-an-update-and-optimizer) with `--update auto`. For short CPU batches, DSC can update large matrices directly even when every example is different. For larger batches it can release gradients one at a time. The choice uses estimated memory and model compatibility. It leaves the training order alone.
-
-**New in 0.9.0.** When examples begin with the same prompt but end differently, GPT-2 can now process that beginning once per batch. Try [`--method prefix --plan-only`](docs/GPT2.md#shared-prefixes-on-cpu) on CPU to compare the number of positions with whole-row grouping before loading any weights. See the [comparison with PyTorch, LOMO and Optimi](benchmarks/COMPETITION.md) and the scan of 51 source revisions.
-
-In a short CPU test with 12 shared tokens out of 16, training took **2.44 s** with direct SGD and prefix sharing. Optimi took **3.56 s** using the same sharing. The comparison used two trials of six GPT-2 updates. On 51 real revisions the extra saving was smaller, up to 4.90% fewer encoded positions with automatic batching. On unique inputs the short timings varied too much to establish a reliable ranking.
-
-The selector introduced in 0.8.0 now accounts for all the matrix gradients that direct updates replace. With eight rows of 32 or 64 tokens on GPT-2 small, it selects direct updates. [See the measurements by input length](docs/GPT2.md#input-length-and-memory).
-
-Ordinary SGD is still the default. To train with PyTorch AdamW, add `--optimizer adamw`. AdamW keeps two extra arrays for every trainable parameter and can change the model's predictions. It always uses standard updates. The command saves the model and tokenizer. A new run starts a fresh optimizer.
-
-[Preview your files on CPU](docs/GPT2.md#preview-batch-order-on-cpu) to see whether grouping nearby examples would reduce repeated work. The preview needs only the GPT-2 tokenizer. The training command downloads the remaining public checkpoint files (about 523 MiB) and saves your updated model and tokenizer to a new directory.
+Python 3.10 or later, with PyTorch and Transformers for GPT-2:
 
 ```sh
-python -m pip install ".[gpt2]"
-python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --max-steps 6 --plan-only
-python -m dsc_core.tune_gpt2 release/before.py release/after.py --model-dir ../gpt2-local --download --threads 4 --update auto --private-weights --max-steps 6 -o ../tuned-gpt2
+pip install "dsc-core[gpt2] @ git+https://github.com/sofffik/dsc-core@gpu-comparisons"
 ```
 
-Replace the examples with related versions of your own UTF-8 files. If `suggested_batching` is `auto`, try adding `--batching auto` to the training command. It can move examples between nearby updates, so check quality on separate data. The default preserves update order. Training runs locally.
+From a checkout: `pip install .` (NumPy only), `pip install ".[torch]"` or `pip install ".[gpt2]"`.
 
-### What the tests found
+## Example
 
-In the 0.8.0 experiment with 800 different inputs, automatic SGD selected direct updates. On this CPU it finished 100 steps in **60.14 seconds** versus **87.95 seconds** for ordinary PyTorch SGD. Training took 31.6% less time and peak process memory fell 20.6%. Both models made the same top prediction at all 512 test positions. Version 0.8.1 makes the same selection for this batch size and sequence length.
-
-AdamW gave the lowest final test loss in this run. It took 95.36 seconds and used 2,788 MiB of peak memory compared with 1,457 MiB for automatic SGD. The results cover one run per method with short contexts. [See the learning curves, timing and limitations](docs/GPT2.md#training-for-100-steps) or [repeat the comparison](benchmarks/README.md#version-080-training-for-100-steps).
-
-### Earlier short runs in 0.7.0
-
-After one warm-up step, direct CPU updates processed **196 target tokens/s** on unique Python fragments. The previous in-backward update reached 168 tokens/s and plain PyTorch reached 140 tokens/s. Direct updates finished first in all six matched trials on this host. We timed two updates per trial with GPT-2 and four CPU threads. [See the measurements](benchmarks/gpt-direct-warm-cpu.json) and [repeat the test](benchmarks/README.md#version-070-direct-cpu-updates).
-
-**Short jobs include the first write to the checkpoint weights.** With the original file mapping, direct training took 10–14% longer than 0.6.0 and used 21–22% less peak memory. The example uses `--private-weights` to make a writable copy up front. On four steps of different Python inputs, with the copy timed for every method, median training times were 3.27 seconds for direct, 5.51 for in-backward and 3.88 for PyTorch. These are short CPU trials. [See both workloads and peak memory](docs/GPT2.md#short-jobs-including-the-first-update).
-
-Omit `--private-weights` to reduce peak memory. Use `--update in-backward` for the [0.6.0 method](docs/GPT2.md#speed-results-in-060) on CPU or CUDA. Direct updates and the optional weight copy currently support CPU only.
-
-Earlier experiments tested [batch order](docs/GPT2.md#batch-order-results), [time to a validation target](docs/GPT2.md#time-to-a-validation-target) and [input sharing within a batch](docs/GPT2.md#paired-cpu-experiment-in-030). They used different settings. Their percentage savings do not add together.
-
-[Run the 0.2.2 controls and GPT-2 in one Colab notebook](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Both.ipynb). The two GitHub workflows can run in parallel on separate CPU runners. In Colab, the experiments take turns on one GPU to keep timings independent.
-
-## Ready to run
-
-[English PDF guide](docs/DSC-Core-0.2-Guide.pdf) · [Installable wheel and both trained models](release/README.md) · [Compare eight training methods in Colab](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Controls.ipynb)
-
-Run the two included checkpoints on an example edit without training. The [release instructions](release/README.md) include file verification and the training commands.
-
-## Try a one-byte edit
-
-From the project directory, use Python 3.10 or later in a virtual environment.
-
-```sh
-python -m pip install .
-dsc-core demo
-python examples/document.py
-```
-
-The demo trains a small model on generated code and changes one number. In this example the revised file has 3,465 positions to score. DSC reuses 3,448 and computes 17. Look for `"verified": true` in the JSON. This means every prediction matched a full pass and each loss differed by at most 1e-12. The document example changes “Monday” to “Thursday”.
-
-## Use your own files
-
-```sh
-dsc-core train dsc_core/model.py dsc_core/scoring.py -o example.npz
-dsc-core compare before.py after.py --model example.npz
-dsc-core review --repo /path/to/repo --base HEAD~1 --head HEAD --model example.npz --cache-dir "$HOME/.cache/dsc-core"
-dsc-core tune --model example.npz notes.txt --epochs 3 -o tuned.npz
-```
-
-Replace sample paths with your files. The optional disk cache stores derived scores. Keep it in a private, trusted directory outside the repository. Each checkpoint needs a new output path. Load only trusted checkpoints. The equivalent entry point is `python -m dsc_core`. The CLI reports JSON. For an interactive application, keep one scorer per open document.
+A tiny random GPT-2, no download, on CPU. The second four rows repeat the first four. Shortened from [examples/quickstart.py](examples/quickstart.py), which also uses CUDA when available.
 
 ```python
-from dsc_core import Scorer, load_model
-
-session = Scorer(load_model("example.npz"))
-session.score(b"The first draft will be available on Monday.")
-edit = session.score(b"The revised draft will be available on Monday.")
-print(edit.reused, edit.computed, edit.mean_loss)
-session.clear()
+import torch; from transformers import GPT2Config, GPT2LMHeadModel
+from dsc_core.causal import causal_loss_stats; from dsc_core.sgd import sgd_step
+config = GPT2Config(vocab_size=257, n_positions=128, n_embd=64, n_layer=2, n_head=4)
+config._attn_implementation = "sdpa"
+model = GPT2LMHeadModel(config).eval()
+tokens = torch.randint(257, (4, 65)).repeat(2, 1)  # 8 rows, 4 distinct
+with sgd_step(model, 1e-3, "in-backward") as step:  # SGD during the backward pass
+    loss, encoded, positions = causal_loss_stats(model, tokens, "adaptive")
+    step(loss)
+print(loss.item(), encoded, positions)  # encoded: rows actually run
 ```
 
-## Where the time went
+## What is measured
 
-Across 45 changes to six real source files, automatic reuse kept 79.87% of byte scores and matched all 1,955,834 predictions from full rescoring. Times sum the median for each change. The second row includes one original pass per pair.
+Times are for the setting shown and should not be added together.
 
-| CPU time | Full | Prefix | Both ends | Search all regions | Automatic |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Edited versions | 7.519 s | 5.486 s | 3.464 s | 1.608 s | 1.630 s |
-| Both versions | 14.832 s | 12.798 s | 10.777 s | 8.921 s | 8.943 s |
+### GPU: Tesla T4 (package 0.2.1, 1.43 M parameter byte model)
 
-A separate local Git trial compared three successive MLCodec commits. Reviewing the next change took 0.483 s after the previous comparison had populated the disk cache, versus 2.039 s with caching disabled. Repeating the identical comparison took 0.221 s. This one case involved eight eligible files. It is a local command timing, including process startup.
+| Claim | Setting | Trials | Device |
+| --- | --- | --- | --- |
+| `fast-auto` took 41-42% less time than the full baseline | batches 256 and 1024, 26-28% repeated rows (same offset in C revisions) | 6 | T4 |
+| 16-19% less time, from the faster execution path; grouping skipped no rows | same model, random rows | 6 | T4 |
 
-## Training changes
+### GPU: RTX 4050 laptop, 6 GB (GPT-2 small shape, random weights, byte tokens)
 
-The optimized NumPy backward pass reached a validation threshold of 2.50 nats per byte in 0.229 s versus 0.537 s for the reference implementation. Both used the same random batches. These are medians over five seeds on a small model. The speedup here comes from accumulating gradients more efficiently.
+Time per step, as a ratio (below 1 is faster). Details and raw runs: [benchmarks/gpu/RESULTS.md](benchmarks/gpu/RESULTS.md). The [predictions](benchmarks/gpu/PREDICTION.md) were written before the runs.
 
-The optional PyTorch model predicts one byte at a time. Its final layer now finishes only the position used for that prediction. Earlier layers still process the entire 16-byte window. During training the new `fast-auto` method also prepares multiple batches together and shares work between repeated examples within each batch.
+| Claim | Setting | Trials | Device |
+| --- | --- | --- | --- |
+| `direct`: 0.962 (text) / 0.953 (code) of fused `torch` SGD | 2 rows x 1024 tokens, no repeats | 3 seeds | RTX 4050 |
+| `in-backward`: 0.980 / 0.980; LOMO: 0.987 / 0.979; Optimi SGD: 0.980 / 0.989 | same | 3 seeds | RTX 4050 |
+| bf16 autocast AdamW: 0.552 / 0.560 of fused `torch` SGD (not a DSC method) | same | 3 seeds | RTX 4050 |
+| DSC grouped: 0.782; `torch.unique`: 0.821 (ratio to all rows) | 4 x 512, 27% repeated rows, fused AdamW | 3 seeds | RTX 4050 |
+| DSC prefix tree: 0.551; plain shared prefix: 0.534 | 4 x 512, 384 tokens shared | 3 seeds | RTX 4050 |
+| DSC prefix tree: 0.426; plain shared prefix: 0.454 | 4 x 512, 448 tokens shared | 3 seeds | RTX 4050 |
+| DSC prefix tree: 0.991; DSC grouped: 1.019 (no gain) | 4 x 512, ordinary text | 3 seeds | RTX 4050 |
 
-On four real revisions of a C file, **36 steps took 19–20% less CPU time** than the previous `auto` method. Times are medians over four matched seeds. Each method saw the same examples in the same order within each row.
+A Tesla T4 run with real GPT-2 weights is pending.
 
-| Training examples | Previous `auto` | New `fast-auto` | Time saved |
-| --- | ---: | ---: | ---: |
-| Random byte positions | 5.184 s | 4.201 s | 19.0% |
-| Same offset across versions | 3.711 s | 2.956 s | 20.4% |
+### CPU
 
-These short runs measure time per fixed amount of training. They do not establish how quickly the model reaches a given quality. [Raw CPU measurements](benchmarks/speed-cpu.json) include the original baseline and a version without duplicate detection.
+| Claim | Setting | Trials | Device |
+| --- | --- | --- | --- |
+| Edit rescoring reused 79.87% of scores; 1.630 s vs 7.519 s for full rescoring | 16-byte-window byte model, 45 real edits | median per edit | CPU |
+| GPT-2 `--update auto`: 60.14 s vs 87.95 s, peak memory 20.6% lower | 100 steps, 8 x 16 tokens, vs `torch.optim.SGD(foreach=False)` | 1 per method | CPU, 4 threads |
+| Direct SGD: 196 vs 140 target tokens/s for plain PyTorch | 8 x 16, 2 timed steps after 1 warm-up | 6 | CPU |
+| Prefix sharing with direct SGD: 2.44 s vs 3.56 s for Optimi | 8 x 16, 12 of 16 tokens shared by construction, 6 updates | 2 | CPU |
+| Prefix sharing on 51 real revisions: up to 4.90% fewer positions at 16 tokens, 0% at 512 | position counts only, no timing | n/a | CPU |
+| Byte-model `fast-auto`: 19-20% less time than `auto` | 36 steps | 4 seeds | CPU |
 
-**When does grouping help on a GPU?** In a reported [Tesla T4 comparison with 0.2.1](docs/PYTORCH.md#tesla-t4-results-for-021), `fast-auto` cut time by 41–42% versus the full baseline with shared offsets and batches of 256 or 1024. Compared with the same fast path without grouping, the savings were 27–30%. On random positions at those sizes, the faster execution path saved 16–19% against the baseline and grouping skipped zero rows.
+## Limits
 
-**What if few examples repeat?** Version 0.2.2 adds optional `--method adaptive` and `--method direct` to the PyTorch trainer. Both avoid projecting unused queries in the final block. Adaptive can rule out batches below the grouping threshold without sorting full windows. [Eight training methods](benchmarks/CONTROLS.md) compare the changes against a separate PyTorch implementation, including an optimized final-query control. The 0.2.2 results are CPU measurements. On random C data, adaptive took 1.9% less time than fast-auto and 5.6% more than the optimized PyTorch final-query control. With shared offsets, adaptive took 27.8% less time than that control and 2.3% less than PyTorch with exact grouping. The last comparison was close, with 5 wins in 8 pairs. [Run the GPU comparison](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Controls.ipynb) to test your own device.
+- The older GPT-2 timings are CPU measurements at 8 rows x 16 tokens. They say little about training at 512-4096 tokens.
+- Their reference, `foreach=False` SGD, is the slowest PyTorch SGD. Several rest on one or two short runs.
+- `direct` is plain SGD only, fp32 or fp64. `direct` and `prefix` refuse mixed precision, which was about 1.8x faster on the RTX 4050.
+- No memory saving was measured at 2 rows x 1024 tokens on the RTX 4050.
+- Repeated-input methods (grouping, prefix sharing, edit reuse) only help when inputs repeat.
+- `prefix` is limited to 4,096 inputs and 1,024 tree nodes.
+- On the file-revision input test, two of three seeds were 5x slower for `torch.unique` and the plain shared prefix; the cause is not confirmed.
+- On this branch `direct` and `prefix` also run on CUDA; `main` restricts them to CPU.
+- The byte model measures how surprising text is to it. It cannot tell whether a patch is correct or write code.
 
-See [how to choose a method](docs/TRAINING.md) and [the paired CPU trials](benchmarks/README.md) for other cases, quality checks and limits.
+## Prior art
 
-## Check the project
+- Direct and in-backward updates, shared prefixes and row grouping are known techniques; Torch7 already applied the direct update to shared weights, so the tied embedding/head handling is not new either.
+- [LOMO](https://github.com/OpenLMLab/LOMO): updates parameters during the backward pass to save memory.
+- [Optimi](https://github.com/warner-benjamin/optimi): optimizers with gradient release.
+- [PyTorch tutorial](https://docs.pytorch.org/tutorials/intermediate/optimizer_step_in_backward_tutorial.html): optimizer step in backward.
+- Torch7 `accUpdateGradParameters`: the same direct update without a dense gradient, shared weights included.
+- FORGE (arXiv 2606.22932): fused updates in GPU tiles; excludes the tied weight.
+- Tree Training (arXiv 2511.00413): reuses shared prefixes in training.
+- [PrefixFlow](https://arxiv.org/abs/2606.01143) (arXiv 2606.01143): computes a shared prefix once, using cached keys and values with one delayed backward pass.
+- Prefix Grouper (2025): shared-prefix training.
 
-```sh
-python -m unittest discover -s tests -v
-python benchmarks/summary.py
-```
+## More
 
-The first command tests the Python package. PyTorch and CUDA tests skip when their respective runtimes are absent. The second reads the recorded CSV files. [Full reproduction](benchmarks/README.md) runs the measurements again.
+[Applications](docs/APPLICATIONS.md) · [Training guide](docs/TRAINING.md) · [GPT-2](docs/GPT2.md) · [PyTorch and CUDA](docs/PYTORCH.md) · [CPU measurements](benchmarks/README.md) · [VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md)
+
+Tests: `python -m pytest -q tests`.
 
 ## Origin and terms
 
