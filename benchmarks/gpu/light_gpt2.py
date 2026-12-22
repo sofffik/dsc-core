@@ -38,6 +38,8 @@ def inv(c):
 class Light:
     def __init__(s, model, mode, lr, seed):
         s.mode, s.lr, s.j = mode, lr, 0
+        # "lightK": refresh the input statistics and preconditioner every K steps (her light10 is K = 10)
+        s.k = int(mode[5:]) if mode.startswith("light") else 10
         s.layers = {n: m for n, m in model.named_modules() if isinstance(m, Conv1D)} if mode != "adamw" else {}
         own = {id(m.weight) for m in s.layers.values()}
         s.opt = torch.optim.AdamW([p for p in model.parameters() if id(p) not in own], lr=lr,
@@ -52,7 +54,7 @@ class Light:
                .to(m.weight.device) for n, m in s.layers.items()} if mode == "rand10" else {}
 
     def _grab(s, n, x):
-        if torch.is_grad_enabled() and s.j % 10 == 0:
+        if torch.is_grad_enabled() and s.j % s.k == 0:
             s.a[n] = x.detach().reshape(-1, x.shape[-1])
 
     @torch.no_grad()
@@ -60,11 +62,11 @@ class Light:
         s.opt.step()
         j = s.j
         for n, m in s.layers.items():
-            if j % 10 == 0:
+            if j % s.k == 0:
                 t0 = time.perf_counter()
                 a = s.a.pop(n)
                 S = a.T @ a / a.shape[0]
-                decay = .95 ** 10
+                decay = .95 ** s.k
                 s.C[n] = decay * s.C[n] + (1 - decay) * S if n in s.C else S
                 P = inv(s.C[n])
                 s.P[n] = s.Q[n] @ P @ s.Q[n].T if s.Q else P
@@ -195,6 +197,15 @@ def make_opt(model, mode, lr, seed, rest_lr):
     return Light(model, mode, lr, seed)
 
 
+def set_scale(opt, f):
+    """Linear warm-up for every optimizer here: scales its own lr and its AdamW group's lr."""
+    if not hasattr(opt, "_lr0"):
+        opt._lr0, opt._groups = opt.lr, [(g, g["lr"]) for g in opt.opt.param_groups]
+    opt.lr = opt._lr0 * f
+    for g, lr in opt._groups:
+        g["lr"] = lr * f
+
+
 def run(base, mode, lr, seed, batches, val, args):
     torch.manual_seed(seed)
     model = copy.deepcopy(base).cuda().eval()
@@ -208,6 +219,8 @@ def run(base, mode, lr, seed, batches, val, args):
             torch.cuda.synchronize(); t0 = time.perf_counter()
             loss, _ = G.plain_loss(model, tokens)
             loss.backward()
+            if args.warmup:
+                set_scale(opt, min(1.0, (i + 1) / args.warmup))
             opt.step(); opt.zero_grad()
             torch.cuda.synchronize(); times.append(time.perf_counter() - t0)
             if not torch.isfinite(loss):
@@ -245,6 +258,8 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--mirror")
     p.add_argument("--smoke", action="store_true")
+    p.add_argument("--scratch", help="train from random init: LAYERSxWIDTH, e.g. 6x512 (heads = width / 64)")
+    p.add_argument("--warmup", type=int, default=0, help="linear warm-up steps for every optimizer")
     args = p.parse_args()
     G.MIRROR = args.mirror
     from transformers import GPT2Config, GPT2LMHeadModel
@@ -256,13 +271,21 @@ def main():
     else:
         from transformers import GPT2TokenizerFast
         tok = GPT2TokenizerFast.from_pretrained("openai-community/gpt2")
-        base = GPT2LMHeadModel.from_pretrained("openai-community/gpt2", attn_implementation="sdpa")
+        if args.scratch:
+            layers, width = map(int, args.scratch.split("x"))
+            cfg = GPT2Config(n_layer=layers, n_embd=width, n_head=width // 64, n_positions=1024)
+            cfg._attn_implementation = "sdpa"
+            torch.manual_seed(1234)  # one shared random init for every optimizer and seed
+            base = GPT2LMHeadModel(cfg)
+        else:
+            base = GPT2LMHeadModel.from_pretrained("openai-community/gpt2", attn_implementation="sdpa")
     base.eval()
     data = G.build_data(args, tok)
     tr, va = data[args.workload]
     vr = random.Random(7)
     val = torch.tensor(G.windows(va, args.val_rows, args.length + 1, vr))
-    env = dict(gpu=torch.cuda.get_device_name(0), torch=torch.__version__, workload=args.workload)
+    env = dict(gpu=torch.cuda.get_device_name(0), torch=torch.__version__, workload=args.workload,
+               init=args.scratch or "gpt2", warmup=args.warmup)
     G.log(json.dumps(env))
     for si, seed in enumerate(args.seeds):
         batches = G.random_batches(tr, args.steps, args.batch, args.length, random.Random(2000 + seed))

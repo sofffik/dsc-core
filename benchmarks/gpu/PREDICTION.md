@@ -88,3 +88,15 @@ Exact against torch SGD in fp64 (max difference 3e-17) in eval, dropout, checkpo
 27. 2 x 1024 with checkpointing and chunked loss: 0.15-0.3 GB below LOMO (large: ~3.85 vs 4.11 GB), because the
     tied 50257 x d head/embedding gradient is never built.
 28. 2 x 1024 without checkpointing: within 0.2 GB of LOMO (activations dominate).
+
+## DSC Light from scratch, equal time (job E, written ~13:20 before the run)
+
+The fine-tuning result (-0.07 % at equal steps, worse at equal time) came from a pretrained model; her earlier
+-4..-17 % were from random init. 8.5 % of its step time is the statistics refresh (30 s of 209 s), so `light50`
+refreshes every 50 steps instead of 10. Setting: GPT-2 shape 6 layers x 512 from one random init, WikiText-103,
+16 x 256 tokens, 600 steps, 50-step linear warm-up for every optimizer, 3 seeds, lrs 6e-4 / 1.5e-3 (Muon 0.01 /
+0.02 with AdamW 1.5e-3 on the rest).
+29. light10 beats AdamW by 2-6 % at equal steps (best lr vs best lr), 3/3 seeds.
+30. light50 is within 0.5 % of light10 at <= 3 % extra time, so it also wins at equal time (-1.5..-5 %): passes.
+31. Muon beats both by a further 2-5 % at equal time (her own stand: Muon -33 % vs Light -4..-17 %).
+If 29 fails, DSC Light gives nothing measurable on GPT-2 at this scale and the line closes for this package.
