@@ -167,16 +167,35 @@ def _stream_step(model, lr):
     matrices = [head, *layers]
     calls = {m: 0 for m in matrices}
     queued = {m: [] for m in matrices}
+    dense = {}  # summed X^T dY of earlier calls of a projection used several times (one weight-sized buffer)
     state = dict(backward=False, embedding=False)
     handles = []
+
+    def factors(module, x, dy):
+        x, dy = x.flatten(0, -2), dy.flatten(0, -2)
+        # HF Conv1D stores [in, out]. The LM head stores [out, in].
+        return (dy.T, x) if module is head else (x.T, dy)
+
+    @torch.no_grad()
+    def queue(module, x, dy):
+        if calls[module] > 1:
+            # Not the last call: the old weight is still needed, so the update must wait. Holding these factors
+            # (for the head, a vocabulary-wide dY per call) can cost more than one weight-sized sum.
+            left, right = factors(module, x, dy)
+            if module in dense:
+                dense[module].addmm_(left, right)
+            else:
+                dense[module] = left @ right
+        else:
+            queued[module].append((x, dy))
 
     @torch.no_grad()
     def flush(module):
         weight = module.weight
+        if module in dense:
+            weight.add_(dense.pop(module), alpha=-lr)
         for x, dy in queued[module]:
-            x, dy = x.flatten(0, -2), dy.flatten(0, -2)
-            # HF Conv1D stores [in, out]. The LM head stores [out, in].
-            left, right = (dy.T, x) if module is head else (x.T, dy)
+            left, right = factors(module, x, dy)
             weight.addmm_(left, right, alpha=-lr)
         queued[module].clear()
 
@@ -191,7 +210,7 @@ def _stream_step(model, lr):
 
     @torch.no_grad()
     def embedding_rows(ids, grad):
-        if calls[head] or queued[head]:
+        if calls[head] or queued[head] or head in dense:
             raise RuntimeError("direct stream: embedding gradient arrived before the output head finished")
         unique, inverse = torch.unique(ids.reshape(-1), return_inverse=True)
         rows = grad.new_zeros((len(unique), grad.shape[-1]))
@@ -215,13 +234,13 @@ def _stream_step(model, lr):
             ids = args[0]
             out = output.detach().requires_grad_(True)
             return _Tap.apply(out, ids, lambda x, dy: embedding_rows(x, dy))
-        return _Tap.apply(output, args[0].detach(), lambda x, dy: queued[module].append((x, dy)))
+        return _Tap.apply(output, args[0].detach(), lambda x, dy: queue(module, x, dy))
 
     def step(loss):
         try:
             state["backward"], state["embedding"] = True, False
             loss.backward()
-            if any(calls.values()) or any(queued.values()) or not state["embedding"]:
+            if any(calls.values()) or any(queued.values()) or dense or not state["embedding"]:
                 raise RuntimeError("incomplete GPT-2 backward pass")
             with torch.no_grad():
                 for p in model.parameters():
@@ -232,6 +251,7 @@ def _stream_step(model, lr):
             for m in matrices:
                 calls[m] = 0
                 queued[m].clear()
+            dense.clear()
             model.zero_grad(set_to_none=True)
 
     model.zero_grad(set_to_none=True)

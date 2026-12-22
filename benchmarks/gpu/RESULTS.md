@@ -64,6 +64,27 @@ without the cap Windows silently spills into system RAM and nothing runs out of 
   the peak before any gradient exists. The DSC AdamW path (`foreach=False`) saves nothing.
 - Training-mode losses of all SGD paths agree to 4 decimals (same seed, same batches).
 
+### `direct-stream` (new on this branch) vs LOMO, peak GB ([raw](results/laptop-rtx4050-memory-stream.jsonl))
+
+Each matrix is updated as soon as backward has finished with it (W -= lr X^T dY), X is saved through autograd so
+checkpointing frees and recomputes it, and a projection called several times (chunked loss) sums its earlier calls
+into one weight-sized buffer. Exact against torch SGD in fp64 (tests/test_direct_stream.py). First version held
+the head's dY of every loss chunk and was 0.14 GB worse than LOMO on small 2 x 1024; fixed and re-measured.
+
+| model, tokens, setting | LOMO | DSC `direct-stream` | change |
+| --- | --- | --- | --- |
+| small, 1 x 128, checkpointing | 0.93 | 0.57 | -39 % |
+| medium, 1 x 128, checkpointing | 1.94 | 1.45 | -25 % |
+| large, 1 x 128, checkpointing | 3.73 | 3.10 | -17 % |
+| large, 1 x 128, no checkpointing | 3.90 | 3.71 | -5 % |
+| small, 2 x 1024, checkpointing + chunked loss | 1.02 | 1.02 | 0 % |
+| medium, 2 x 1024, checkpointing + chunked loss | 2.15 | 2.06 | -4 % |
+| large, 2 x 1024, checkpointing + chunked loss | 4.11 | 3.93 | -4 % |
+
+Never worse than LOMO in these runs. The large saving at short length comes from never building any dense matrix
+gradient (LOMO builds each one, and the tied 50257 x d one lives through the whole backward); at long length the
+activations dominate and the gain is the head/embedding gradient only. Speed not yet measured (T4 job A).
+
 ## 2. Colab Tesla T4 (16 GB) — real GPT-2 weights, WikiText-103, NumPy code, Flask revisions
 
 ### AdamW vs DSC Light, GPT-2 small fine-tuning on WikiText-103 ([raw](results/t4-optim-adamw-light.jsonl))
