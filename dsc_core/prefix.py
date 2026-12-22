@@ -55,29 +55,32 @@ def model_limit(model):
     if (type(model) is not GPT2LMHeadModel or model.config.add_cross_attention
             or model.config._attn_implementation not in ("eager", "sdpa")
             or model.is_gradient_checkpointing or torch.is_autocast_enabled("cpu")
-            or any(p.device.type != "cpu" or p.dtype not in (torch.float32, torch.float64)
+            or torch.is_autocast_enabled("cuda")
+            or len({p.device for p in model.parameters()}) != 1
+            or any(p.device.type not in ("cpu", "cuda") or p.dtype not in (torch.float32, torch.float64)
                    for p in model.parameters())):
-        raise ValueError("prefix requires stock CPU GPT-2 in float32 or float64 with "
-                         "eager or SDPA attention, no checkpointing or autocast")
+        raise ValueError("prefix requires stock GPT-2 on one CPU or CUDA device in float32 or "
+                         "float64 with eager or SDPA attention, no checkpointing or autocast")
     return model.config.n_positions
 
 
 def tree_loss(model, tree, targets):
     """One causal distribution per node, one supervised loss per original target."""
     size = len(tree.ids)
-    paths = torch.tensor(tree.paths, dtype=torch.long, device="cpu")
+    device = model.transformer.wte.weight.device
+    paths = torch.tensor(tree.paths, dtype=torch.long, device=device)
     dtype = model.transformer.wte.weight.dtype
-    mask = torch.full((size, size), torch.finfo(dtype).min, dtype=dtype, device="cpu")
+    mask = torch.full((size, size), torch.finfo(dtype).min, dtype=dtype, device=device)
     # Insertion order places every parent before its children. A triangle
     # alone would leak tokens from earlier siblings. Allow only ancestors
     # (including the node itself), with logical positions reset on each path.
     # Each node's first path lists all its ancestors once. Mask the rest
     # of that path, whose nodes necessarily have greater indices.
     columns = paths[tree.owners]
-    future = columns > torch.arange(size, device="cpu")[:, None]
+    future = columns > torch.arange(size, device=device)[:, None]
     mask.scatter_(1, columns, future.to(dtype) * torch.finfo(dtype).min)
-    logits = model(input_ids=torch.tensor([tree.ids], device="cpu"),
-                   position_ids=torch.tensor([tree.depths], device="cpu"),
+    logits = model(input_ids=torch.tensor([tree.ids], device=device),
+                   position_ids=torch.tensor([tree.depths], device=device),
                    attention_mask=mask[None, None], use_cache=False).logits[0]
     logp = logits.log_softmax(dim=-1)
-    return -logp[paths, targets].mean()
+    return -logp[paths, targets.to(device)].mean()

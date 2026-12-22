@@ -1,0 +1,35 @@
+# Predictions written before the GPU runs (2026-12-22)
+
+Setup: Colab Tesla T4, GPT-2 small (124 M, public weights), fp32 unless a name says amp, SDPA attention,
+eval mode (no dropout), 2 untimed + 12 timed steps, 3 seeds, method order reversed on odd seeds.
+Script: `bench_gpu.py`. Raw lines: `results/*.jsonl`.
+
+## Part "update" (ordinary long text = WikiText-103, code = NumPy sources; 4 rows x 1024 tokens; no repeats)
+
+1. `dsc_direct` (CUDA port of the package's direct SGD) vs `torch_sgd` (fused): median step time within +-5 %.
+   Reason: the same X^T dY matrix products run either way; direct only skips writing and reading one
+   weight-sized gradient per matrix (~0.5 GB of traffic against a step of over a second).
+2. Peak memory at 4 x 1024: `dsc_direct` HIGHER than `dsc_inbackward` (it keeps every layer's input and
+   output gradient until the end of backward: ~3 GB of factors against ~0.5 GB of dense gradients).
+   The package's own selector (`dsc_auto`) picks in-backward here.
+3. `dsc_inbackward`, `optimi_sgd` and `lomo` within +-5 % of each other in time; each below `torch_sgd` in
+   peak memory by roughly one copy of the gradients.
+4. `torch_adamw_amp` (fp16 autocast on the T4) at least 2x faster per step than fp32 `torch_adamw`.
+   The largest speed lever on ordinary data is then mixed precision, which DSC direct and prefix refuse.
+5. `dsc_adamw` (the package's AdamW, foreach=False) slower than fused `torch_adamw` by 3-10 % of a step.
+6. Held-out loss after 14 steps: every SGD method at lr 5e-5 equal to each other (to ~1e-5) and clearly
+   worse than AdamW at 5e-5.
+
+## Part "input" (8 rows x 512 tokens; update fixed to fused AdamW fp32)
+
+7. `text` (no repeats): no method saves positions; grouping and prefix checks cost <= 2 % time.
+8. `revisions` (Flask, last 40 revisions of 4 files, package chunking): 25-60 % of positions skipped by
+   grouping; time saved slightly less than positions saved.
+9. `dups27` (27 % repeated rows): ~25 % fewer positions, ~20 % less time; `torch_unique` and
+   `dsc_grouped` equal in time within 3 %, but `dsc_grouped` has higher peak memory (it materialises a
+   float32 log-softmax over the whole vocabulary for the grouped rows: ~0.6 GB here).
+10. `prompt384` (384 shared + 128 own tokens): `plain_prefix` encodes 1,408 of 4,096 positions and saves
+   >= 45 % time; `dsc_prefix` exceeds its 1,024-node cap, falls back to row grouping and saves nothing.
+11. `prompt448` (448 shared + 64 own): both prefix methods encode ~960 positions; `dsc_prefix` (dense
+   960 x 960 mask, no flash kernel) is not faster than `plain_prefix`.
+12. All exact methods match `all_rows` training losses to <= 1e-5 per step.

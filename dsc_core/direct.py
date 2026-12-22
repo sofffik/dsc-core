@@ -4,6 +4,10 @@ from contextlib import contextmanager
 import torch
 
 
+def _autocast():
+    return torch.is_autocast_enabled("cpu") or torch.is_autocast_enabled("cuda")
+
+
 def _projections(model):
     from transformers import GPT2LMHeadModel
     from transformers.pytorch_utils import Conv1D
@@ -12,11 +16,14 @@ def _projections(model):
         raise ValueError("direct requires a stock GPT2LMHeadModel without cross attention")
     if any(m.training for m in model.modules()) or model.is_gradient_checkpointing:
         raise ValueError("direct requires eval mode without gradient checkpointing")
-    if torch.is_autocast_enabled("cpu"):
+    if _autocast():
         raise ValueError("direct does not support autocast")
-    if any(not p.requires_grad or p.device.type != "cpu" or
-           p.dtype not in (torch.float32, torch.float64) for p in model.parameters()):
-        raise ValueError("direct requires fully trainable CPU float32 or float64 parameters")
+    devices = {p.device for p in model.parameters()}
+    if (len(devices) != 1 or next(iter(devices)).type not in ("cpu", "cuda")
+            or any(not p.requires_grad or p.dtype not in (torch.float32, torch.float64)
+                   for p in model.parameters())):
+        raise ValueError("direct requires fully trainable float32 or float64 parameters "
+                         "on one CPU or CUDA device")
     head, embedding = model.lm_head, model.transformer.wte
     if (type(head) is not torch.nn.Linear or type(embedding) is not torch.nn.Embedding
             or head.weight is not embedding.weight or embedding.padding_idx is not None
@@ -48,7 +55,7 @@ def _direct_step(model, lr, *, direct_head=True):
     def capture(module, inputs, output):
         if not torch.is_grad_enabled():
             return
-        if torch.is_autocast_enabled("cpu"):
+        if _autocast():
             raise ValueError("direct does not support autocast")
         # The input and output weights are one parameter. Collect dEmbedding
         # from its output, then add its contribution to the same weight.

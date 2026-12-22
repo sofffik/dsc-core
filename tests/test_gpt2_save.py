@@ -88,8 +88,8 @@ class GPT2SaveTests(unittest.TestCase):
         self.assertEqual(plan["adaptive_ordered_positions"], 24)
         self.assertEqual(plan["adaptive_auto_positions"], 24)
         self.load(out)
-        with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
-            run("--plan-only", "--device", "cuda")
+        # Since the CUDA port, a prefix preview no longer depends on the device.
+        self.assertEqual(run("--plan-only", "--device", "cuda"), plan)
 
     def test_preview_with_only_tokenizer_and_then_auto_training(self):
         tokenizer_dir = self.root / "tokenizer"

@@ -166,10 +166,6 @@ def train_files(args):
         raise ValueError("choose either --plan-only or --output")
     if not plan_only and (args.output.exists() or args.output.is_symlink()):
         raise FileExistsError(f"choose a new output directory: {args.output}")
-    if method == "prefix" and getattr(args, "device", "cpu") != "cpu":
-        raise ValueError("prefix requires --device cpu")
-    if update == "direct" and not plan_only and args.device != "cpu":
-        raise ValueError("direct updates require --device cpu")
     if private_weights and (plan_only or args.device != "cpu"):
         raise ValueError("--private-weights requires a CPU training run")
     if not plan_only and args.device == "cuda" and not torch.cuda.is_available():
