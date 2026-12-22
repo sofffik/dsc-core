@@ -182,3 +182,27 @@ must beat AdamW's best lr on 3/3 seeds at equal steps AND at equal wall-clock.
 Step time 1.215 s vs 1.318 s (+8.5 %); peak 7.8 vs 8.8 GB. **Fails the rule** (loses at equal time at the best
 lr). Prediction 13 (-0.5..-2 %) was 10x too optimistic for fine-tuning a pretrained model for 150 steps; her
 earlier -4..-17 % were from-scratch runs. It is clearly more tolerant of a large learning rate.
+
+### DSC Light and Muon vs AdamW from scratch (job E, predictions 29-31, [raw](results/t4-scratch-light-muon.jsonl))
+
+GPT-2 shape 6 x 512 from one random init, WikiText-103, 16 x 256 tokens, 600 steps, 50-step warm-up for every
+optimizer, lrs 6e-4 / 1.5e-3 (Muon 0.01 / 0.02, AdamW 1.5e-3 on the rest). Best lr of each method against
+AdamW's best lr, held-out loss. Equal time: the method's loss at AdamW's total time, read by linear
+interpolation between evaluations every 50 steps (this slightly favours AdamW, since the curves are convex).
+The job hit its 1.5 h limit: seed 2 has AdamW only, so 2 seeds for the comparison.
+
+| Method | Step (T4) | Seed 0, equal steps | Seed 1, equal steps | Seed 0, equal time | Seed 1, equal time |
+| --- | --- | --- | --- | --- | --- |
+| AdamW | 0.434 s | 5.6035 | 5.6328 | | |
+| DSC Light, refresh every 10 | 0.454 s (+35 s statistics) | -1.96 % | -2.22 % | -0.71 % | -1.10 % |
+| DSC Light, refresh every 50 | 0.454 s (+7 s statistics) | +0.01 % | -2.29 % | +0.90 % | -1.48 % |
+| Muon | 0.514 s | **-6.38 %** | **-6.94 %** | **-4.06 %** | **-5.05 %** |
+
+- 29 (light10 beats AdamW by 2-6 % at equal steps, 3/3 seeds): **at the lower edge, 2 of 2 measured seeds** (-1.96,
+  -2.22 %); seed 2 not run.
+- 30 (light50 within 0.5 % of light10, <= 3 % extra time, wins at equal time by 1.5-5 %): **fails.** Seed 0 is 2 %
+  worse than light10 and its time is +6 % over AdamW, not +3 %; at equal time -1.5 % at best.
+- 31 (Muon beats both by a further 2-5 % at equal time): **passes** (-3.3..-4.0 % below light10 at equal time).
+
+Verdict: from scratch DSC Light gives about 1 % at equal time over AdamW; Muon (published, Jordan et al. 2024)
+gives 4-5 % on the same runs. DSC Light does not reach the bar, so this package does not lead with it.
