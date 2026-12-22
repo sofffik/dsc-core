@@ -50,6 +50,9 @@ for module in ("__init__", "finetune", "model", "scoring", "weights", "training"
 for module in ("controls", "torch_reference", "edits", "transformer", "gpt_data", "gpt2",
                "gpt_target", "check_target"):
     bundle(f"benchmarks/{module}.py")
+cell("(work / 'benchmarks/corpus/dsc_core').mkdir(parents=True, exist_ok=True)", hidden=True)
+for module in ("model", "scoring", "training", "review", "torch_backend", "weights"):  # the frozen 0.9.0 text the benchmarks read
+    bundle(f"benchmarks/corpus/dsc_core/{module}.py")
 for module in ("test_gpt2_integration", "test_causal", "test_gpt_batching", "test_gpt_sgd",
                "test_gpt_direct", "test_gpt_prefix", "test_gpt_adamw", "test_tune_gpt2"):
     bundle(f"tests/{module}.py")

@@ -49,12 +49,15 @@ work = Path(tempfile.mkdtemp(prefix="dsc-speed-"))
 SOURCE_START = len(CELLS)
 md("""## Bundled source
 
-Expand a source cell to inspect it. Code is written to an isolated temporary directory. The original noncommercial terms and notices are included.""")
+Expand a source cell to inspect it. Code is written to an isolated temporary directory. The Apache-2.0 license text is included.""")
 for file in ("LICENSE", "dsc_core/__init__.py", "dsc_core/training.py",
              "dsc_core/model.py", "dsc_core/finetune.py", "dsc_core/scoring.py", "dsc_core/weights.py",
              "dsc_core/packed.py", "dsc_core/torch_backend.py", "benchmarks/edits.py",
              "benchmarks/transformer.py", "benchmarks/speed.py"):
     bundle(file)
+cell("(work / 'benchmarks/corpus/dsc_core').mkdir(parents=True, exist_ok=True)", hidden=True)
+for module in ("model", "scoring", "training", "review", "torch_backend", "weights"):  # the frozen 0.9.0 text the benchmarks read
+    bundle(f"benchmarks/corpus/dsc_core/{module}.py")
 for file in ("test_transformer.py", "test_packed.py", "test_fast_transformer.py"):
     bundle("tests/" + file, file)
 manifest = json.loads((ROOT / "benchmarks/history.json").read_text(encoding="utf-8"))

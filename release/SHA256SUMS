@@ -7,8 +7,8 @@ e58103785015e49ee3e9ece39070fd31d297955eff289172b70dd4c025d7eede  release/before
 cb7135f9cb53a100133c408f3983cceaaad5cc55342a99360586b4dfedd7b8f2  examples/DSC-Core-GPU.ipynb
 f67180b960fcd890f998ca33948ae5329a084bdcfc792784095809c454ac1fc7  release/dsc_core-0.2.1-py3-none-any.whl
 f800508bc1cbaf14b065872854a695ee440287b75f3e6cd2aa57be010ec9c433  release/dsc_core-0.2.2-py3-none-any.whl
-ccb599466e9d6c17400c15b984398dac39898b2f911c15914f4d1797759667de  examples/DSC-Core-Speed.ipynb
-5eadebe0776c214bba98f99ba2e9baa4de06d5b310ef56c7f115523cd9259fb4  examples/DSC-Core-Controls.ipynb
+f147545445f4d85157eb3a4c65f6e5db86fc6ca3ce6111821fd603df6a919756  examples/DSC-Core-Speed.ipynb
+3f4b85a5881a5311bf6e28219971219466c52587ea28950c957f4c55e39a34a2  examples/DSC-Core-Controls.ipynb
 528f10c66b619b45386e3e92c3fef0821e2a059c27357d68d8bf3901e3676856  release/dsc_core-0.3.0-py3-none-any.whl
 08e3014c715fecc8e2b8441edaee11500d5e2effb3505aa36c8e94c3787c74f6  release/dsc_core-0.4.0-py3-none-any.whl
 a06fac4b0f593ead1ce4f07c197174fb4a8f101d7e3aed6078616454922c057e  release/dsc_core-0.5.0-py3-none-any.whl
@@ -16,5 +16,5 @@ a06fac4b0f593ead1ce4f07c197174fb4a8f101d7e3aed6078616454922c057e  release/dsc_co
 14534b7295f89acd65247e2dd0fa766001dabfd71acb4f93e9ced121a6ab07c9  release/dsc_core-0.7.0-py3-none-any.whl
 e59a27d934fe6e211ddcbf10bd70cb6a51805f478ec2e29346d090041319555f  release/dsc_core-0.8.0-py3-none-any.whl
 96535c99a6ef044480eb89eb9012f3328d5fe822a156ca67c4122c497089e8bd  release/dsc_core-0.8.1-py3-none-any.whl
-80f8f35acb0f38782014100a922d7d34cdb496487774fd002cee31d9b4fba480  examples/DSC-Core-Both.ipynb
+c54544c284405cb804a0f94447ed7632974b833a0332e3f4ebb6b43574fcc007  examples/DSC-Core-Both.ipynb
 174c1caf31306d712acd5f7c0df639cd69698a7fd70d5ceedf7aab18752a37db  release/dsc_core-0.9.0-py3-none-any.whl
