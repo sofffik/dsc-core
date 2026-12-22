@@ -118,3 +118,15 @@ Job F (quality, T4, real GPT-2 small, WikiText-103, 4 x 512, 200 SGD steps, seed
 fp32 torch SGD, fp32 `direct-stream` (must equal it), `direct-stream` bf16 SR, Optimi bf16 (Kahan), LOMO bf16,
 torch SGD bf16 (round to nearest). Expected held-out loss gap to fp32: SR and Kahan <= 0.5 %, LOMO / nearest bf16
 clearly worse at lr 1e-4 (updates below bf16 resolution vanish), close at 1e-3.
+
+## Cloud card, real open models (job G, `cloud_mem.py`, T4 16 GB; written ~14:50 before the run)
+
+`direct-stream` now works for any model built from nn.Linear / nn.Embedding (exact vs torch SGD on MLP and Llama
+tests, tied and untied, with checkpointing). Full fine-tuning, 4 x 1024 tokens, checkpointing + chunked loss.
+Weights + update state alone: Qwen2.5-0.5B / 1.5B / 3B = 0.49 / 1.54 / 3.09 G parameters.
+36. fp32 torch SGD fits 0.5B and 1.5B (12.4 GB + activations, tight), not 3B. fp32 AdamW: only 0.5B.
+37. bf16 torch AdamW (no Kahan): 1.5B fits, 3B does not (6.2 x 3 = 18.5 GB). Optimi AdamW bf16 (Kahan + release):
+    1.5B fits, 3B does not.
+38. `direct-stream` bf16: 3B fits at ~7-8 GB (weights 6.2 GB + activations), the only SGD-style method below
+    LOMO bf16 by 0.1-0.5 GB; `direct-stream` fp32: 3B fits at ~13-14 GB where fp32 torch SGD does not.
+39. T4 has no bfloat16 tensor cores: bf16 step times are not representative; memory is.
