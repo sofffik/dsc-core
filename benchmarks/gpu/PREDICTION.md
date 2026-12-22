@@ -33,3 +33,19 @@ Script: `bench_gpu.py`. Raw lines: `results/*.jsonl`.
 11. `prompt448` (448 shared + 64 own): both prefix methods encode ~960 positions; `dsc_prefix` (dense
    960 x 960 mask, no flash kernel) is not faster than `plain_prefix`.
 12. All exact methods match `all_rows` training losses to <= 1e-5 per step.
+
+## Optimizers on ordinary text (`light_gpt2.py`; written 2026-12-22 ~11:30, before the T4 runs)
+
+GPT-2 small (pretrained), WikiText-103, 8 x 512 tokens, 150 steps, fp32, held-out loss on 32 windows every 25
+steps, 3 seeds; AdamW and DSC Light at lr 1e-4 and 3e-4; Muon 1e-3 / 3e-3 and two-sided SOAP 1e-4 / 3e-4
+(both with AdamW 1e-4 on embeddings, biases and norms). Pre-written decision rule: a method "helps" only if its best
+rate beats AdamW's best rate on 3 of 3 seeds, at equal steps AND at equal wall-clock (loss at AdamW's total time
+read off the method's curve).
+
+13. DSC Light vs AdamW, each at its best rate: -0.5 % to -2 % held-out loss at 150 steps (fine-tuning a
+    pretrained model leaves much less to gain than training from scratch, where she measured -4..-17 %);
+    +10-20 % time a step on the T4; at equal time the gain shrinks to about 0 to -1 %.
+14. Muon (best rate) <= AdamW within 1 % (Muon is known to fit poorly to a model pretrained with AdamW).
+15. SOAP (best rate) beats AdamW by 0.5-2 % at equal steps but costs +40-100 % time a step (QR of 3072 x 3072
+    bases every 10 steps), so it loses at equal time.
+16. If DSC Light passes rule 13, the next check is the random-rotation control (rand10) and code data.

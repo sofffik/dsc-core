@@ -15,6 +15,7 @@ import argparse
 import copy
 import gc
 import json
+import math
 import random
 import sys
 import time
@@ -86,11 +87,119 @@ class Light:
             m.weight.grad = None
 
 
+def _ns(g, steps=5):
+    """Muon's Newton-Schulz orthogonalisation (quintic, published coefficients)."""
+    a, b, c = 3.4445, -4.7750, 2.0315
+    x = g / (g.norm() + 1e-7)
+    tr = x.shape[0] > x.shape[1]
+    if tr:
+        x = x.T
+    for _ in range(steps):
+        A = x @ x.T
+        x = a * x + (b * A + c * A @ A) @ x
+    return x.T if tr else x
+
+
+class Muon:
+    """Orthogonalised Nesterov momentum (0.95) on every Conv1D projection, AdamW (rest_lr) on the rest.
+    GPT-2 Conv1D stores [in, out]; the shape factor uses out/in as in the published Muon."""
+    def __init__(s, model, lr, rest_lr):
+        s.lr, s.j, s.stat_s = lr, 0, 0.0
+        s.mats = [m.weight for m in model.modules() if isinstance(m, Conv1D)]
+        own = {id(w) for w in s.mats}
+        s.opt = torch.optim.AdamW([p for p in model.parameters() if id(p) not in own], lr=rest_lr,
+                                  weight_decay=WD, fused=True)
+        s.buf = [torch.zeros_like(w) for w in s.mats]
+
+    @torch.no_grad()
+    def step(s):
+        s.opt.step()
+        for w, b in zip(s.mats, s.buf):
+            g = w.grad
+            b.mul_(0.95).add_(g)
+            u = _ns(g.add(b, alpha=0.95))
+            w.mul_(1 - s.lr * WD).add_(u, alpha=-s.lr * max(1.0, w.shape[1] / w.shape[0]) ** 0.5)
+
+    def zero_grad(s):
+        s.opt.zero_grad(set_to_none=True)
+        for w in s.mats:
+            w.grad = None
+
+
+class Soap:
+    """Two-sided SOAP as published (betas 0.95/0.95, eps 1e-8, basis refresh every 10 steps by one power
+    iteration + QR, first gradient only builds the bases) on every Conv1D projection; AdamW (rest_lr) on the rest.
+    Same code as the SOAP reference used in Sofi Budman's optimizer tests, per matrix tables."""
+    B1 = B2 = 0.95
+
+    def __init__(s, model, lr, rest_lr, freq=10):
+        s.lr, s.freq, s.k, s.started, s.stat_s = lr, freq, 0, False, 0.0
+        s.mats = [m.weight for m in model.modules() if isinstance(m, Conv1D)]
+        own = {id(w) for w in s.mats}
+        s.opt = torch.optim.AdamW([p for p in model.parameters() if id(p) not in own], lr=rest_lr,
+                                  weight_decay=WD, fused=True)
+        s.m = [torch.zeros_like(w) for w in s.mats]
+        s.v = [torch.zeros_like(w) for w in s.mats]
+        s.F, s.Q = {}, {}
+
+    def rot(s, i, x, back=False):
+        ql, qr = s.Q[i, 0], s.Q[i, 1]
+        if back:
+            return ql @ x @ qr.T
+        return ql.T @ x @ qr
+
+    @torch.no_grad()
+    def step(s):
+        s.opt.step()
+        grams = {}
+        for i, w in enumerate(s.mats):
+            g = w.grad
+            grams[i, 0], grams[i, 1] = g @ g.T, g.T @ g
+        if not s.started:
+            for key, c in grams.items():
+                s.F[key] = c.clone()
+                s.Q[key] = torch.linalg.eigh(c.double())[1].flip(1).to(c.dtype)
+            s.started = True
+            return
+        s.k += 1
+        scale = s.lr * math.sqrt(1 - s.B2 ** s.k) / (1 - s.B1 ** s.k)
+        for i, w in enumerate(s.mats):
+            g = w.grad
+            s.m[i].mul_(s.B1).add_(g, alpha=1 - s.B1)
+            gp = s.rot(i, g)
+            s.v[i].mul_(s.B2).addcmul_(gp, gp, value=1 - s.B2)
+            u = s.rot(i, s.rot(i, s.m[i]) / (s.v[i].sqrt() + 1e-8), back=True)
+            w.mul_(1 - s.lr * WD).add_(u, alpha=-scale)
+        for key, c in grams.items():
+            s.F[key].mul_(s.B2).add_(c, alpha=1 - s.B2)
+        if s.k % s.freq == 0:
+            t0 = time.perf_counter()
+            for (i, ax), Q in list(s.Q.items()):
+                F = s.F[i, ax]
+                idx = ((Q.T @ F) * Q.T).sum(1).argsort(descending=True)
+                s.Q[i, ax] = torch.linalg.qr(F @ Q[:, idx])[0]
+                s.v[i] = s.v[i].index_select(ax, idx)
+            s.stat_s += time.perf_counter() - t0
+
+    def zero_grad(s):
+        s.opt.zero_grad(set_to_none=True)
+        for w in s.mats:
+            w.grad = None
+
+
+def make_opt(model, mode, lr, seed, rest_lr):
+    if mode == "muon":
+        return Muon(model, lr, rest_lr)
+    if mode == "soap":
+        return Soap(model, lr, rest_lr)
+    return Light(model, mode, lr, seed)
+
+
 def run(base, mode, lr, seed, batches, val, args):
     torch.manual_seed(seed)
     model = copy.deepcopy(base).cuda().eval()
     gc.collect(); torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats()
-    opt = Light(model, mode, lr, seed)
+    opt = make_opt(model, mode, lr, seed, args.rest_lr)
     curve, times, err = [], [], None
     try:
         for i, tokens in enumerate(batches):
@@ -121,6 +230,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--modes", nargs="+", default=["adamw", "light10"])
     p.add_argument("--lrs", type=float, nargs="+", default=[1e-4, 3e-4])
+    p.add_argument("--rest-lr", type=float, default=1e-4, help="AdamW rate for non-matrix weights (muon, soap)")
+    p.add_argument("--mode-lrs", nargs="*", default=[],
+                   help="per-mode rates, e.g. muon=1e-3,3e-3 soap=1e-4,3e-4 (override --lrs)")
     p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     p.add_argument("--steps", type=int, default=150)
     p.add_argument("--every", type=int, default=25)
@@ -154,7 +266,8 @@ def main():
     G.log(json.dumps(env))
     for si, seed in enumerate(args.seeds):
         batches = G.random_batches(tr, args.steps, args.batch, args.length, random.Random(2000 + seed))
-        jobs = [(m, lr) for lr in args.lrs for m in args.modes]
+        per = {k: [float(x) for x in v.split(",")] for k, v in (a.split("=") for a in args.mode_lrs)}
+        jobs = [(m, lr) for m in args.modes for lr in per.get(m, args.lrs)]
         for mode, lr in (jobs if si % 2 == 0 else jobs[::-1]):
             r = run(base, mode, lr, seed, batches, val, args)
             r.update(env)
