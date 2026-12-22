@@ -1,8 +1,9 @@
 """Does a GRPO run train as well with DSC Core's streamed updates as with AdamW? (reward / accuracy curves)
 
 Real Qwen2.5-0.5B-Instruct on a verifiable task: "What is a * b?" for two-digit a, b, reward 1 for the exact
-product. Every run uses the same shared-prompt log-probabilities (dsc_core.shared_prefix.group_logprobs), the same
-problems and the same sampling seed; only the update differs:
+product. Every run uses the same shared-prompt log-probabilities (all prompts of a step in one
+dsc_core.shared_prefix.batch_logprobs call, so the streamed runs hold no weight-sized buffer), the same problems
+and the same sampling seed; only the update differs:
 
   adamw      torch AdamW (fused), weight gradients stored
   sgd        dsc_core.stream.stream_step: exact SGD inside the backward pass, no weight gradient stored
@@ -25,15 +26,20 @@ from pathlib import Path
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from dsc_core.shared_prefix import group_logprobs  # noqa: E402
+from dsc_core.shared_prefix import batch_logprobs  # noqa: E402
 from dsc_core.stream import Adafactor, stream_step  # noqa: E402
 
 NUM = re.compile(r"-?\d[\d,]*")
 
 
-def problems(seed, n):
+def problems(seed, n, exclude=()):
     rng = random.Random(seed)
-    return [(rng.randint(10, 99), rng.randint(10, 99)) for _ in range(n)]
+    exclude, out = set(exclude), []
+    while len(out) < n:
+        pair = (rng.randint(10, 99), rng.randint(10, 99))
+        if pair not in exclude:
+            out.append(pair)
+    return out
 
 
 def reward(text, a, b):
@@ -61,6 +67,7 @@ class Task:
         out = model.generate(input_ids=batch.to(self.dev), attention_mask=mask.to(self.dev),
                              max_new_tokens=max_new, do_sample=sample, temperature=1.0 if sample else None,
                              top_p=1.0 if sample else None, top_k=0 if sample else None,
+                             repetition_penalty=1.0,  # the model's generation config has 1.1: off-policy
                              num_return_sequences=k, pad_token_id=pad)
         return prompts, out[:, width:].cpu()
 
@@ -91,8 +98,8 @@ def run(args, method, lr, log):
                                                  attn_implementation="sdpa").to(dev)
     model.eval()  # dropout 0 in Qwen2.5; autograd stays on
     task = Task(tok, dev)
-    held_out = problems(10_000, args.eval_n)
     train = problems(1, args.steps * args.prompts)
+    held_out = problems(10_000, args.eval_n, exclude=train)  # never seen in training
     opt = torch.optim.AdamW(model.parameters(), lr=lr, betas=(0.9, 0.99), weight_decay=0.0, fused=True) \
         if method == "adamw" else None
     ada = Adafactor() if method == "adafactor" else None
@@ -101,7 +108,7 @@ def run(args, method, lr, log):
     base = dict(method=method, lr=lr, model=args.model, prompts=args.prompts, group=args.group, seed=args.seed)
     acc = accuracy(task, model, held_out, args.max_new)
     log(dict(base, step=0, eval_acc=acc))
-    window = []
+    window, times = [], []
     for step in range(1, args.steps + 1):
         items = train[(step - 1) * args.prompts:step * args.prompts]
         t0 = time.perf_counter()
@@ -117,10 +124,9 @@ def run(args, method, lr, log):
         t1 = time.perf_counter()
         live = [i for i in range(len(items)) if adv[i].abs().sum() > 0]
 
-        def loss_of():
+        def loss_of():  # all prompts of the step in one forward pass
             total = 0.0
-            for i in live:
-                logp = group_logprobs(model, prompts[i], comp[i])
+            for i, logp in zip(live, batch_logprobs(model, [(prompts[i], comp[i]) for i in live])):
                 m = mask[i].to(dev)
                 per_seq = (logp * m).sum(1) / m.sum(1).clamp(min=1)
                 total = total - (adv[i].to(dev) * per_seq).mean() / len(items)
@@ -137,12 +143,14 @@ def run(args, method, lr, log):
                     do(loss)
         torch.cuda.synchronize()
         t2 = time.perf_counter()
+        times.append((t1 - t0, t2 - t1))
         if step % args.eval_every == 0 or step == args.steps:
             acc = accuracy(task, model, held_out, args.max_new)
             log(dict(base, step=step, eval_acc=acc, train_reward=sum(window) / len(window),
-                     sample_s=round(t1 - t0, 3), update_s=round(t2 - t1, 3),
+                     sample_s=round(sum(a for a, _ in times) / len(times), 3),
+                     update_s=round(sum(b for _, b in times) / len(times), 3),
                      peak_bytes=torch.cuda.max_memory_allocated()))
-            window = []
+            window, times = [], []
     del model, opt
     torch.cuda.empty_cache()
 

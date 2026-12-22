@@ -70,16 +70,20 @@ A tiny random Qwen2, no download ([examples/grpo_quickstart.py](examples/grpo_qu
 with `AutoModelForCausalLM.from_pretrained(...)` for a real one.
 
 ```python
-from dsc_core.shared_prefix import group_logprobs
+from dsc_core.shared_prefix import batch_logprobs
 from dsc_core.stream import Adafactor, stream_step
 
 model.gradient_checkpointing_enable(dict(use_reentrant=False))
 optimizer = Adafactor()                                  # omit for exact plain SGD
 with stream_step(model, lr=1e-6, optimizer=optimizer) as step:
-    for prompt, completions, advantages in batches:      # (P,), (K, C), (K,)
-        logp = group_logprobs(model, prompt, completions)   # (K, C), as K separate sequences
-        step(-(advantages[:, None] * logp).mean())       # backward + streamed update
+    for groups, advantages in batches:                   # groups: [(prompt (P,), completions (K, C)), ...]
+        logps = batch_logprobs(model, groups)            # one pass; each (K, C) as K separate sequences
+        loss = -sum((a[:, None] * lp).mean() for a, lp in zip(advantages, logps)) / len(groups)
+        step(loss)                                       # backward + streamed update
 ```
+
+Put all prompts of a step into one `batch_logprobs` call (`group_logprobs` is the one-prompt form): a layer
+called several times in one step makes `direct-stream` keep a weight-sized buffer for it.
 
 Other entry points: `causal_loss_stats(model, tokens, "prefix" | "grouped" | "adaptive")` for ordinary batches
 whose rows repeat or share prefixes (any decoder), and `sgd_step(model, lr, "direct-stream" | "in-backward")`.

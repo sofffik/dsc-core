@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 MODES = ("disabled", "cold", "warm")
 
 # Run the same module as python -m dsc_core. Measure this interpreter only,
@@ -23,7 +24,6 @@ MODES = ("disabled", "cold", "warm")
 # On Linux VmHWM excludes any high-water mark inherited before exec.
 CHILD = """
 import runpy, sys
-CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 try:
     runpy.run_module("dsc_core", run_name="__main__", alter_sys=True)
 finally:

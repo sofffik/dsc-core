@@ -11,7 +11,10 @@ except ImportError:  # pragma: no cover
     GPT2LMHeadModel = None
 
 from dsc_core.stream import Adafactor, stream_step
-from test_direct_stream import chunked_loss, plain_loss
+try:
+    from test_direct_stream import chunked_loss, plain_loss  # unittest discover -s tests
+except ImportError:
+    from tests.test_direct_stream import chunked_loss, plain_loss  # python -m unittest tests.<module>
 
 
 def causal(model, tokens):
@@ -23,7 +26,7 @@ def causal(model, tokens):
 class StreamAdafactorTest(unittest.TestCase):
     lr = 0.01
 
-    def compare(self, base, data, loss_fn, ckpt=False, wd=0.0, cache_bytes=1 << 28):
+    def compare(self, base, data, loss_fn, ckpt=False, wd=0.0, cache_bytes=320 << 20):
         a, b = copy.deepcopy(base), copy.deepcopy(base)
         if ckpt:
             for m in (a, b):
@@ -86,6 +89,19 @@ class StreamAdafactorTest(unittest.TestCase):
                 return self.c(torch.tanh(self.b(torch.tanh(self.b(torch.tanh(self.a(x)))))))
         torch.manual_seed(2)
         data = [torch.randn(9, 6, dtype=torch.float64) for _ in range(3)]
+        self.compare(Net().double(), data, lambda m, x: m(x).pow(2).mean())
+
+    def test_convolution_parameter(self):
+        class Net(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.conv = torch.nn.Conv1d(3, 5, 3)
+                self.out = torch.nn.Linear(5 * 6, 2)
+
+            def forward(self, x):
+                return self.out(torch.tanh(self.conv(x)).flatten(1))
+        torch.manual_seed(4)
+        data = [torch.randn(4, 3, 8, dtype=torch.float64) for _ in range(3)]
         self.compare(Net().double(), data, lambda m, x: m(x).pow(2).mean())
 
     def test_block_split_matches(self):

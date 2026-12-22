@@ -12,7 +12,8 @@ for every ordinary call (masks included) and packs only when called from here.
 
 Works with any transformers decoder that dispatches attention through ALL_ATTENTION_FUNCTIONS (Llama, Qwen2/3,
 Mistral, Gemma without sliding layers, ...), with gradient checkpointing, and with dsc_core's direct-stream
-updates (each projection is called once per layer, so nothing extra is held).
+updates. Several prompts of one training step go into one call (batch_logprobs): each projection is then called
+once per layer per step, so direct-stream holds no weight-sized buffer.
 """
 import torch
 import torch.nn.functional as F
@@ -37,12 +38,23 @@ def _attention(module, query, key, value, attention_mask, scaling=None, dropout=
         raise ValueError("shared-prefix attention does not support attention dropout")
     if kwargs.get("sliding_window"):
         raise ValueError("shared-prefix attention does not support sliding-window layers")
+    if kwargs.get("softcap") or kwargs.get("s_aux") is not None:
+        raise ValueError("shared-prefix attention does not support logit soft-capping or attention sinks")
     n = query.shape[1] // key.shape[1]
     key, value = _repeat_heads(key, n), _repeat_heads(value, n)
     if isinstance(dsc_layout, torch.Tensor):  # a prefix tree: each node sees its ancestors and itself
         out = F.scaled_dot_product_attention(query, key, value, attn_mask=dsc_layout, scale=scaling)
         return out.transpose(1, 2).contiguous(), None
-    P, K, C = dsc_layout
+    out, start = [], 0
+    for P, K, C in dsc_layout:  # independent groups packed one after another
+        end = start + P + K * C
+        out.append(_group(query[:, :, start:end], key[:, :, start:end], value[:, :, start:end], P, K, C, scaling))
+        start = end
+    return torch.cat(out, 2).transpose(1, 2).contiguous(), None
+
+
+def _group(query, key, value, P, K, C, scaling):
+    """Attention of one group [prompt, K completions of C positions]; returns (1, H, P + K C, d)."""
     qp, kp, vp = query[:, :, :P], key[:, :, :P], value[:, :, :P]
     out = [F.scaled_dot_product_attention(qp, kp, vp, is_causal=True, scale=scaling)]
     if C:
@@ -55,7 +67,7 @@ def _attention(module, query, key, value, attention_mask, scaling=None, dropout=
         mask[:, P:] = torch.ones(C, C, dtype=torch.bool, device=query.device).tril()
         ob = F.scaled_dot_product_attention(qb, keys, values, attn_mask=mask, scale=scaling)
         out.append(ob.transpose(0, 1).flatten(1, 2)[None])
-    return torch.cat(out, 2).transpose(1, 2).contiguous(), None
+    return torch.cat(out, 2)
 
 
 def _eager(module):
@@ -90,32 +102,52 @@ def group_logprobs(model, prompt, completions, logits_budget=1 << 25):
     loss: a pad only affects positions after it). Differentiable; the same values and gradients as running the K
     sequences prompt + completion separately. At most `logits_budget` vocabulary scores exist at a time.
     """
-    prompt = prompt.reshape(-1)
-    K, C = completions.shape
-    P = prompt.numel()
-    if P < 1 or C < 1:
-        raise ValueError("need a non-empty prompt and completions")
+    return batch_logprobs(model, [(prompt, completions)], logits_budget)[0]
+
+
+def batch_logprobs(model, groups, logits_budget=1 << 25):
+    """group_logprobs for several prompts at once: groups is a list of (prompt (P,), completions (K, C)); returns
+    the list of (K, C) log-probabilities. All groups run in one forward pass, so every weight is used once per
+    layer, which a GRPO step with several prompts needs to keep direct-stream free of weight-sized buffers."""
     dev = model.get_input_embeddings().weight.device
-    prompt, completions = prompt.to(dev), completions.to(dev)
-    Cin = C - 1  # the last completion token is only a target
-    ids = torch.cat([prompt, completions[:, :Cin].reshape(-1)])[None]
-    pos = torch.cat([torch.arange(P, device=dev), (P + torch.arange(Cin, device=dev)).repeat(K)])[None]
+    ids, pos, layout, rows, targets = [], [], [], [], []
+    offset = 0
+    for prompt, completions in groups:
+        prompt = prompt.reshape(-1).to(dev)
+        completions = completions.to(dev)
+        K, C = completions.shape
+        P = prompt.numel()
+        if P < 1 or C < 1:
+            raise ValueError("need a non-empty prompt and completions")
+        Cin = C - 1  # the last completion token is only a target
+        ids += [prompt, completions[:, :Cin].reshape(-1)]
+        pos += [torch.arange(P, device=dev), (P + torch.arange(Cin, device=dev)).repeat(K)]
+        # Position predicting completion token t: the last prompt token for t = 0, else completion token t - 1.
+        r = offset + P + torch.arange(K, device=dev)[:, None] * Cin + torch.arange(Cin, device=dev)[None]
+        rows.append(torch.cat([torch.full((K, 1), offset + P - 1, device=dev), r], 1))
+        targets.append(completions)
+        layout.append((P, K, Cin))
+        offset += P + K * Cin
     _install(model)
-    h = model.base_model(input_ids=ids, position_ids=pos, use_cache=False,
-                         dsc_layout=(P, K, Cin)).last_hidden_state[0]
-    # Position predicting completion token t: the last prompt token for t = 0, else completion token t - 1.
-    rows = P + torch.arange(K, device=dev)[:, None] * Cin + torch.arange(Cin, device=dev)[None]
-    rows = torch.cat([torch.full((K, 1), P - 1, device=dev), rows], 1)
+    ids = torch.cat(ids)[None]
+    # An explicit all-ones mask: without it, newer transformers/torch detect the restarting positions as packed
+    # sequences and build an N x N mask that the packed attention never reads.
+    h = model.base_model(input_ids=ids, attention_mask=torch.ones_like(ids), position_ids=torch.cat(pos)[None],
+                         use_cache=False, dsc_layout=tuple(layout)).last_hidden_state[0]
     head = model.get_output_embeddings()
     vocab = head.weight.shape[0]
-    chunk = max(1, logits_budget // (vocab * K))
 
     def piece(hh, tt):
         return torch.log_softmax(_wide(head(hh)), -1).gather(-1, tt[..., None])[..., 0]
     from torch.utils.checkpoint import checkpoint
-    hidden = h[rows]  # (K, C, width)
-    return torch.cat([checkpoint(piece, hidden[:, s:s + chunk], completions[:, s:s + chunk], use_reentrant=False)
-                      for s in range(0, C, chunk)], 1)
+    out = []
+    for r, t in zip(rows, targets):
+        K, C = t.shape
+        chunk = max(1, logits_budget // (vocab * K))
+        hidden = h[r]  # (K, C, width)
+        out.append(torch.cat([checkpoint(piece, hidden[:, s:s + chunk], t[:, s:s + chunk], use_reentrant=False)
+                              for s in range(0, C, chunk)], 1))
+    return out
 
 
 def separate_logprobs(model, prompt, completions):

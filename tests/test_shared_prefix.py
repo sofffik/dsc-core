@@ -10,7 +10,7 @@ try:
 except ImportError:  # pragma: no cover
     LlamaForCausalLM = None
 
-from dsc_core.shared_prefix import group_logprobs, separate_logprobs
+from dsc_core.shared_prefix import batch_logprobs, group_logprobs, separate_logprobs
 
 
 def llama(tied=False):
@@ -93,6 +93,26 @@ class SharedPrefixTest(unittest.TestCase):
 
     def test_one_completion_one_prompt_token(self):
         self.check(llama(tied=True), P=1, K=1, C=6)
+
+    def test_several_prompts_in_one_pass(self):
+        model = qwen()
+        g = torch.Generator().manual_seed(5)
+        V = model.config.vocab_size
+        groups = [(torch.randint(0, V, (P,), generator=g), torch.randint(0, V, (K, C), generator=g))
+                  for P, K, C in ((7, 3, 5), (1, 2, 1), (12, 4, 8))]
+        adv = [torch.randn(K, generator=g, dtype=torch.float64) for _, (K, _) in
+               ((p, c.shape) for p, c in groups)]
+        a, b = copy.deepcopy(model), copy.deepcopy(model)
+        b.gradient_checkpointing_enable(dict(use_reentrant=False))
+        b.train()
+        ref = [separate_logprobs(a, p, c) for p, c in groups]
+        got = batch_logprobs(b, groups, logits_budget=97 * 3)
+        for x, y in zip(got, ref):
+            torch.testing.assert_close(x, y, rtol=0, atol=1e-12)
+        sum(-(w[:, None] * x).mean() for w, x in zip(adv, ref)).backward()
+        sum(-(w[:, None] * x).mean() for w, x in zip(adv, got)).backward()
+        for (n, p), q in zip(a.named_parameters(), b.parameters()):
+            torch.testing.assert_close(q.grad, p.grad, rtol=0, atol=1e-12, msg=lambda m: n + " " + m)
 
     def test_direct_stream_step_equals_separate_sgd(self):
         from dsc_core.sgd import sgd_step

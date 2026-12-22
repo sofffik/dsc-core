@@ -71,14 +71,17 @@ class Adafactor:
 
     The update needs three passes over a matrix's gradient G = sum dY^T X: the row/column mean squares, the
     update RMS for clipping, and the update D_r^-1/2 G D_c^-1/2 itself. G of one matrix at a time is built once
-    and kept for the three passes when it takes at most `cache_bytes` (default 256 MiB, which covers every
-    projection of 7B-class models); a larger matrix is rebuilt from the held factors in row blocks for each pass,
-    three weight-gradient products instead of one. Gradients of other matrices are never stored. A tied input/output embedding (and a reused module) is
+    and kept for the three passes when it takes at most `cache_bytes` (default 320 MiB in fp32: every projection
+    up to 7B-class models, e.g. the 18944 x 3584 MLP of Qwen2.5-7B); the passes read it in row blocks, so the
+    extra memory is about one such gradient (plus half of it while a bf16 product is added). A larger matrix is
+    rebuilt from the held factors in row blocks for each pass, three weight-gradient products instead of one.
+    Gradients of other matrices are never stored. Parameters with more than two dimensions that the stream
+    does not handle (e.g. a convolution) get the reference's factored update over their last two dimensions. A tied input/output embedding (and a reused module) is
     summed into one weight-sized buffer first, as for SGD.
     """
     linear = False
 
-    def __init__(self, eps=1e-30, clip_threshold=1.0, decay_rate=-0.8, weight_decay=0.0, cache_bytes=1 << 28):
+    def __init__(self, eps=1e-30, clip_threshold=1.0, decay_rate=-0.8, weight_decay=0.0, cache_bytes=320 << 20):
         self.eps, self.clip, self.decay, self.wd = eps, clip_threshold, decay_rate, weight_decay
         self.cache_bytes = cache_bytes
         self.state = {}
@@ -92,8 +95,17 @@ class Adafactor:
     def vector(self, p, grad, lr, apply):
         st, beta = self._begin(p)
         g = grad.float() if grad.dtype == torch.bfloat16 else grad
-        if p.dim() >= 2:  # a matrix the stream does not handle: dense factored update
+        if p.dim() == 2:  # a matrix the stream does not handle: dense factored update
             return self.matrix(p, lambda r0, r1: g[r0:r1].clone(), lr, apply, st, beta)
+        if p.dim() > 2:  # factored over the last two dimensions, as transformers' Adafactor
+            g2 = g * g + self.eps
+            r = st.setdefault("row", torch.zeros(g.shape[:-1], dtype=g.dtype, device=g.device))
+            c = st.setdefault("col", torch.zeros(g.shape[:-2] + g.shape[-1:], dtype=g.dtype, device=g.device))
+            r.mul_(beta).add_(g2.mean(-1), alpha=1.0 - beta)
+            c.mul_(beta).add_(g2.mean(-2), alpha=1.0 - beta)
+            u = g * (r / r.mean(-1, keepdim=True)).rsqrt().unsqueeze(-1) * c.rsqrt().unsqueeze(-2)
+            u.div_((u.norm() / math.sqrt(u.numel()) / self.clip).clamp_(min=1.0))
+            return apply(p, u, lr)
         v = st.setdefault("v", torch.zeros_like(g))
         v.mul_(beta).add_(g * g + self.eps, alpha=1.0 - beta)
         u = v.rsqrt().mul_(g)
@@ -222,7 +234,10 @@ def stream_step(model, lr, optimizer=None):
             if buf is not None:
                 g += buf[r0:r1]
             for left, right in pairs:
-                g += (left[r0:r1] @ right).to(acc)
+                if left.dtype == acc:
+                    g.addmm_(left[r0:r1], right)  # no product-sized temporary
+                else:
+                    g.add_(left[r0:r1] @ right)  # a bf16 product, half the size of g
             for unique, total in sparse:
                 keep = (unique >= r0) & (unique < r1)
                 g.index_add_(0, unique[keep] - r0, total[keep])
