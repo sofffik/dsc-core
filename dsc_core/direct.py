@@ -122,7 +122,7 @@ def _direct_step(model, lr, *, direct_head=True):
         model.zero_grad(set_to_none=True)
 
 
-_SR_BLOCK = 1 << 24  # elements rounded at a time: bounds the fp32 / random-bits temporaries
+_SR_BLOCK = 1 << 22  # elements rounded at a time: bounds the fp32 / random-bits temporaries (~16 MB each)
 
 
 def _round_into(dest, value, generator=None):
@@ -145,7 +145,9 @@ def _sr_addmm_(weight, left, right, alpha):
     rows = max(1, _SR_BLOCK // weight.shape[1])
     for r in range(0, weight.shape[0], rows):
         part = weight[r:r + rows]
-        value = torch.addmm(part.float(), left[r:r + rows].float(), right.float(), alpha=alpha)
+        # The product runs on bfloat16 tensor cores (fp32 accumulation inside), like autograd's own weight
+        # gradient; only the update itself is formed in fp32 and rounded stochastically.
+        value = part.float().add_((left[r:r + rows] @ right).float(), alpha=alpha)
         _round_into(part, value)
 
 
@@ -191,137 +193,3 @@ class _Gate(torch.autograd.Function):
     def backward(ctx, dx):
         ctx.done()
         return dx, None
-
-
-@contextmanager
-def _stream_step(model, lr):
-    """Exact plain SGD that updates each GPT-2 matrix as soon as backward has finished with it.
-
-    For Y = X W the update is W -= lr X^T dY, applied right after dX = dY W^T is computed, so at most the
-    factors of the projections in flight are held and no dense matrix gradient is built. The tied
-    embedding/output weight gets its head part after the head's input gradient and its embedding rows at the
-    end. Works with gradient checkpointing and with a projection called several times per step (for example a
-    chunked loss): its update waits for the last call's backward.
-    """
-    layers, head, embedding = _projections(model, allow_training=True, allow_bf16=True)
-    # bfloat16 weights: no fp32 master copy; every update is rounded stochastically (unbiased), computed in fp32.
-    matrices = [head, *layers]
-    calls = {m: 0 for m in matrices}
-    queued = {m: [] for m in matrices}
-    dense = {}  # summed X^T dY of earlier calls of a projection used several times (one weight-sized buffer)
-    state = dict(backward=False, embedding=False)
-    handles = []
-
-    def factors(module, x, dy):
-        x, dy = x.flatten(0, -2), dy.flatten(0, -2)
-        if x.dtype == torch.bfloat16:  # accumulate the update in fp32
-            x, dy = x.float(), dy.float()
-        # HF Conv1D stores [in, out]. The LM head stores [out, in].
-        return (dy.T, x) if module is head else (x.T, dy)
-
-    @torch.no_grad()
-    def queue(module, x, dy):
-        if calls[module] > 1:
-            # Not the last call: the old weight is still needed, so the update must wait. Holding these factors
-            # (for the head, a vocabulary-wide dY per call) can cost more than one weight-sized sum.
-            left, right = factors(module, x, dy)
-            if module in dense:
-                dense[module].addmm_(left, right)
-            else:
-                dense[module] = left @ right
-        else:
-            queued[module].append((x, dy))
-
-    @torch.no_grad()
-    def flush(module):
-        weight = module.weight
-        if module in dense:
-            _sr_add_(weight, dense.pop(module), alpha=-lr)
-        for x, dy in queued[module]:
-            left, right = factors(module, x, dy)
-            if left.shape[0] * right.shape[1] > _SR_BLOCK and weight.dtype == torch.bfloat16:
-                _sr_addmm_(weight, left, right, alpha=-lr)  # row blocks of the weight
-            elif weight.dtype == torch.bfloat16:
-                _sr_add_(weight, left @ right, alpha=-lr)
-            else:
-                weight.addmm_(left, right, alpha=-lr)
-        queued[module].clear()
-
-    def gate(module):
-        def done():
-            calls[module] -= 1
-            if calls[module] < 0:
-                raise RuntimeError("direct stream: more backward calls than forward calls")
-            if calls[module] == 0:
-                flush(module)
-        return done
-
-    @torch.no_grad()
-    def embedding_rows(ids, grad):
-        if calls[head] or queued[head] or head in dense:
-            raise RuntimeError("direct stream: embedding gradient arrived before the output head finished")
-        unique, inverse = torch.unique(ids.reshape(-1), return_inverse=True)
-        acc = torch.float32 if grad.dtype == torch.bfloat16 else grad.dtype
-        rows = grad.new_zeros((len(unique), grad.shape[-1]), dtype=acc)
-        rows.index_add_(0, inverse, grad.reshape(-1, grad.shape[-1]).to(acc))
-        w = embedding.weight
-        if w.dtype == torch.bfloat16:
-            new = w[unique].float().add_(rows, alpha=-lr)
-            part = torch.empty_like(w[unique])
-            _round_into(part, new)
-            w[unique] = part
-        else:
-            w.index_add_(0, unique, rows, alpha=-lr)
-        state["embedding"] = True
-
-    def before(module, args):
-        if not torch.is_grad_enabled() or _autocast():
-            if _autocast():
-                raise ValueError("direct does not support autocast")
-            return None
-        if not state["backward"]:  # recomputation during backward is not a new call
-            calls[module] += 1
-        return (_Gate.apply(args[0], gate(module)), *args[1:])
-
-    def after(module, args, output):
-        if not torch.is_grad_enabled():
-            return None
-        if module is embedding:
-            ids = args[0]
-            out = output.detach().requires_grad_(True)
-            return _Tap.apply(out, ids, lambda x, dy: embedding_rows(x, dy))
-        return _Tap.apply(output, args[0].detach(), lambda x, dy: queue(module, x, dy))
-
-    def step(loss):
-        try:
-            state["backward"], state["embedding"] = True, False
-            loss.backward()
-            if any(calls.values()) or any(queued.values()) or dense or not state["embedding"]:
-                raise RuntimeError("incomplete GPT-2 backward pass")
-            with torch.no_grad():
-                for p in model.parameters():
-                    if p.grad is not None:
-                        _sr_add_(p, p.grad, alpha=-lr)
-        finally:
-            state["backward"] = False
-            for m in matrices:
-                calls[m] = 0
-                queued[m].clear()
-            dense.clear()
-            model.zero_grad(set_to_none=True)
-
-    model.zero_grad(set_to_none=True)
-    try:
-        for layer in matrices:
-            layer.weight.requires_grad_(False)
-        for layer in matrices:
-            handles.append(layer.register_forward_pre_hook(before))
-        for layer in [*matrices, embedding]:
-            handles.append(layer.register_forward_hook(after))
-        yield step
-    finally:
-        for handle in handles:
-            handle.remove()
-        for layer in matrices:
-            layer.weight.requires_grad_(True)
-        model.zero_grad(set_to_none=True)

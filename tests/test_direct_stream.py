@@ -116,3 +116,70 @@ class DirectStreamTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnyModelStreamTest(unittest.TestCase):
+    """direct-stream on models other than GPT-2: exact against torch SGD in fp64."""
+
+    def run_pair(self, make, batches, loss_fn, lr=0.05):
+        torch.manual_seed(0)
+        base = make().double()
+        a, b = copy.deepcopy(base), copy.deepcopy(base)
+        opt = torch.optim.SGD(a.parameters(), lr=lr)
+        for i, t in enumerate(batches):
+            torch.manual_seed(100 + i)
+            loss_fn(a, t).backward()
+            opt.step()
+            opt.zero_grad()
+        with sgd_step(b, lr, "direct-stream") as step:
+            for i, t in enumerate(batches):
+                torch.manual_seed(100 + i)
+                step(loss_fn(b, t))
+        for p, q in zip(a.parameters(), b.parameters()):
+            torch.testing.assert_close(p, q, rtol=0, atol=1e-12)
+        moved = max((p - q).abs().max().item() for p, q in zip(a.parameters(), base.parameters()))
+        self.assertGreater(moved, 1e-4)
+
+    def test_mlp_on_raw_inputs(self):
+        # The first Linear sees an input without gradient: its call is finished by the output tap.
+        make = lambda: torch.nn.Sequential(torch.nn.Linear(6, 16), torch.nn.GELU(), torch.nn.Linear(16, 3))
+        data = [(torch.randn(10, 6, dtype=torch.float64), torch.randint(0, 3, (10,))) for _ in range(4)]
+        loss = lambda m, d: torch.nn.functional.cross_entropy(m(d[0]), d[1])
+        self.run_pair(make, data, loss)
+
+    def test_shared_linear_called_twice(self):
+        class Twice(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.inp, self.mid, self.out = torch.nn.Linear(5, 8), torch.nn.Linear(8, 8), torch.nn.Linear(8, 2)
+
+            def forward(self, x):
+                h = torch.tanh(self.inp(x))
+                return self.out(torch.tanh(self.mid(torch.tanh(self.mid(h)))))
+        data = [torch.randn(7, 5, dtype=torch.float64) for _ in range(3)]
+        self.run_pair(Twice, data, lambda m, x: m(x).pow(2).mean())
+
+    @unittest.skipIf(GPT2LMHeadModel is None, "transformers not installed")
+    def test_llama_tied_and_untied(self):
+        from transformers import LlamaConfig, LlamaForCausalLM
+        tokens = [torch.randint(0, 97, (2, 24)) for _ in range(3)]
+        for tie in (True, False):
+            cfg = LlamaConfig(vocab_size=97, hidden_size=32, intermediate_size=48, num_hidden_layers=2,
+                              num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=64,
+                              tie_word_embeddings=tie)
+            cfg._attn_implementation = "sdpa"
+            with self.subTest(tie=tie):
+                self.run_pair(lambda: LlamaForCausalLM(cfg).train(), tokens, plain_loss)
+
+    @unittest.skipIf(GPT2LMHeadModel is None, "transformers not installed")
+    def test_llama_checkpointing(self):
+        from transformers import LlamaConfig, LlamaForCausalLM
+        cfg = LlamaConfig(vocab_size=97, hidden_size=32, intermediate_size=48, num_hidden_layers=2,
+                          num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=64)
+        cfg._attn_implementation = "sdpa"
+
+        def make():
+            m = LlamaForCausalLM(cfg)
+            m.gradient_checkpointing_enable(dict(use_reentrant=False))
+            return m.train()
+        self.run_pair(make, [torch.randint(0, 97, (2, 24)) for _ in range(3)], plain_loss)

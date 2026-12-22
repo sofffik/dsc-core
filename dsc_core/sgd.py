@@ -15,9 +15,10 @@ def sgd_step(model, lr, update="standard"):
 
     Direct mode is for stock GPT-2 with tied embeddings. It stages
     projection inputs and output gradients for one update after backward.
-    Direct-stream applies each matrix update as soon as backward has finished
-    with that matrix; it also works with gradient checkpointing and with a
-    projection called several times per step.
+    Direct-stream works for any model built from nn.Linear / nn.Embedding
+    (and GPT-2 Conv1D): each matrix update is applied as soon as backward has
+    finished with that matrix, also with gradient checkpointing, a projection
+    called several times per step, and bfloat16 weights (stochastic rounding).
     """
     if not math.isfinite(lr) or lr <= 0:
         raise ValueError("lr must be finite and positive")
@@ -27,8 +28,8 @@ def sgd_step(model, lr, update="standard"):
             yield step
         return
     if update == "direct-stream":
-        from .direct import _stream_step
-        with _stream_step(model, lr) as step:
+        from .stream import stream_step
+        with stream_step(model, lr) as step:
             yield step
         return
     if update not in ("standard", "in-backward"):
