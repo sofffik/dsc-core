@@ -275,9 +275,9 @@ def make_update(name, model, lr):
             scaler.step(opt); scaler.update(); opt.zero_grad(set_to_none=True)
             return loss.detach(), pos
         return step, stack
-    if name in ("dsc_inbackward", "dsc_direct", "dsc_auto"):
+    if name in ("dsc_inbackward", "dsc_direct", "dsc_auto", "dsc_stream"):
         from dsc_core.sgd import select_update, sgd_step
-        mode = name[4:].replace("inbackward", "in-backward")
+        mode = {"inbackward": "in-backward", "stream": "direct-stream"}.get(name[4:], name[4:])
         if mode == "auto":
             mode = select_update(model, "auto", "sgd", ARGS.batch, ARGS.length)["update"]
         dsc = stack.enter_context(sgd_step(model, lr, mode))
@@ -317,7 +317,7 @@ def make_update(name, model, lr):
     raise ValueError(name)
 
 
-UPDATE_METHODS = ["torch_sgd", "dsc_inbackward", "dsc_direct", "dsc_auto", "lomo", "optimi_sgd",
+UPDATE_METHODS = ["torch_sgd", "dsc_inbackward", "dsc_direct", "dsc_stream", "dsc_auto", "lomo", "optimi_sgd",
                   "torch_adamw", "torch_adamw_amp", "dsc_adamw", "optimi_adamw"]
 INPUT_METHODS = {"all_rows": plain_loss, "torch_unique": unique_loss, "dsc_grouped": dsc_loss("grouped"),
                  "dsc_adaptive": dsc_loss("adaptive"), "plain_prefix": prefix_loss,

@@ -10,20 +10,32 @@ import json
 import sys
 
 import torch
+import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 from transformers import GPT2Config, GPT2LMHeadModel
 
 import bench_gpu as B
 
 SIZES = {"small": (12, 768, 12), "medium": (24, 1024, 16), "large": (36, 1280, 20), "xl": (48, 1600, 25)}
-METHODS = ["torch_sgd", "dsc_inbackward", "dsc_direct", "lomo", "optimi_sgd",
+METHODS = ["torch_sgd", "dsc_inbackward", "dsc_direct", "dsc_stream", "lomo", "optimi_sgd",
            "torch_adamw", "dsc_adamw", "optimi_adamw"]
 
 
-def run(size, batch, length, ckpt, method, steps=3):
+def chunked_loss(model, tokens, chunk=256):
+    """Same mean next-token loss; the vocabulary logits exist for one chunk at a time (recomputed in backward)."""
+    h = model.transformer(tokens).last_hidden_state[:, :-1]
+    targets = tokens[:, 1:]
+    head = lambda hh, tt: F.cross_entropy(model.lm_head(hh).flatten(0, 1).float(), tt.flatten(), reduction="sum")
+    total = sum(checkpoint(head, h[:, s:s + chunk], targets[:, s:s + chunk], use_reentrant=False)
+                for s in range(0, h.shape[1], chunk))
+    return total / targets.numel(), targets.numel()
+
+
+def run(size, batch, length, ckpt, method, loss_kind="full", steps=3):
     torch.cuda.empty_cache(); gc.collect()
     torch.cuda.reset_peak_memory_stats()
     model = stack = None
-    r = dict(size=size, batch=batch, length=length, ckpt=ckpt, method=method)
+    r = dict(size=size, batch=batch, length=length, ckpt=ckpt, loss_kind=loss_kind, method=method)
     try:
         layers, width, heads = SIZES[size]
         cfg = GPT2Config(n_layer=layers, n_embd=width, n_head=heads, n_positions=max(1024, length))
@@ -39,7 +51,7 @@ def run(size, batch, length, ckpt, method, steps=3):
         gen = torch.Generator().manual_seed(0)
         for _ in range(steps):
             tokens = torch.randint(0, cfg.vocab_size, (batch, length), generator=gen).cuda()
-            loss, _ = step(B.plain_loss, tokens)
+            loss, _ = step(B.plain_loss if loss_kind == "full" else chunked_loss, tokens)
         torch.cuda.synchronize()
         r["loss"] = float(loss)
         r["peak_bytes"] = torch.cuda.max_memory_allocated()
@@ -62,10 +74,14 @@ def main():
     p.add_argument("--shapes", nargs="+", default=["1x128", "2x1024"])
     p.add_argument("--ckpt", nargs="+", type=int, default=[0, 1])
     p.add_argument("--methods", nargs="+", default=METHODS)
+    p.add_argument("--losses", nargs="+", default=["full", "chunked"])
+    p.add_argument("--fraction", type=float, default=1.0,
+                   help="cap the allocator at this share of the card: Windows otherwise spills into system RAM")
     p.add_argument("--out")
     p.add_argument("--mirror")
     a = p.parse_args()
     B.ARGS = argparse.Namespace(batch=1, length=128)
+    torch.cuda.set_per_process_memory_fraction(a.fraction)
     info = dict(gpu=torch.cuda.get_device_name(), total_bytes=torch.cuda.get_device_properties(0).total_memory,
                 torch=torch.__version__)
     lines = [json.dumps(info)]
@@ -74,8 +90,9 @@ def main():
         for shape in a.shapes:
             batch, length = map(int, shape.split("x"))
             for ckpt in a.ckpt:
+              for kind in a.losses:
                 for m in a.methods:
-                    r = run(size, batch, length, ckpt, m)
+                    r = run(size, batch, length, ckpt, m, kind)
                     line = json.dumps(r)
                     print(line, flush=True)
                     for path in filter(None, (a.out, a.mirror)):

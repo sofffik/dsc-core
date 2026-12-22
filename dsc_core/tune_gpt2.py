@@ -255,7 +255,7 @@ def main(argv=None):
     p.add_argument("--optimizer", choices=("sgd", "adamw"), default="sgd")
     p.add_argument("--weight-decay", type=float,
                    help="AdamW weight decay for all parameters (default 0.01). SGD uses zero")
-    p.add_argument("--update", choices=("standard", "in-backward", "direct", "auto"),
+    p.add_argument("--update", choices=("standard", "in-backward", "direct", "direct-stream", "auto"),
                    default="standard",
                    help="auto selects a compatible update based on projected matrix storage")
     p.add_argument("--private-weights", action="store_true",

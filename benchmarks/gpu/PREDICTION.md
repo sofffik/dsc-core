@@ -75,3 +75,16 @@ Sofi's point after the first laptop run: the update-in-backward paths must save 
 24. 2 x 1024 without checkpointing: no saving (as measured); with checkpointing the saving returns (~0.5 GB small).
 25. DSC direct and checkpointing may break (forward hooks fire twice on recompute): recorded as an error, not
     hidden. The capability is LOMO's published claim (2023), so a pass means parity, not something new.
+
+## Streaming direct update (`direct-stream`, written ~13:05 before its memory run)
+
+Measured first (results/laptop-rtx4050-memory.jsonl): at 1 x 128 tokens `direct` needs 5-10 % less peak memory
+than LOMO / Optimi / in-backward (GPT-2 large 3.71 vs 3.90 GB; fused torch SGD runs out of memory), but `direct`
+refuses gradient checkpointing and a chunked loss, which are needed at 2 x 1024 tokens.
+`direct-stream` applies W -= lr X^T dY right after each projection's input gradient, saves X through autograd
+(so checkpointing frees and recomputes it) and waits for the last call of a projection used several times.
+Exact against torch SGD in fp64 (max difference 3e-17) in eval, dropout, checkpointing and chunked-loss runs.
+26. 1 x 128: same as `direct` (+-0.03 GB).
+27. 2 x 1024 with checkpointing and chunked loss: 0.15-0.3 GB below LOMO (large: ~3.85 vs 4.11 GB), because the
+    tied 50257 x d head/embedding gradient is never built.
+28. 2 x 1024 without checkpointing: within 0.2 GB of LOMO (activations dominate).

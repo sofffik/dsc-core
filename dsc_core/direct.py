@@ -8,13 +8,13 @@ def _autocast():
     return torch.is_autocast_enabled("cpu") or torch.is_autocast_enabled("cuda")
 
 
-def _projections(model):
+def _projections(model, allow_training=False):
     from transformers import GPT2LMHeadModel
     from transformers.pytorch_utils import Conv1D
 
     if type(model) is not GPT2LMHeadModel or model.config.add_cross_attention:
         raise ValueError("direct requires a stock GPT2LMHeadModel without cross attention")
-    if any(m.training for m in model.modules()) or model.is_gradient_checkpointing:
+    if not allow_training and (any(m.training for m in model.modules()) or model.is_gradient_checkpointing):
         raise ValueError("direct requires eval mode without gradient checkpointing")
     if _autocast():
         raise ValueError("direct does not support autocast")
@@ -118,4 +118,134 @@ def _direct_step(model, lr, *, direct_head=True):
         for layer in matrices:
             layer.weight.requires_grad_(True)
         pending.clear()
+        model.zero_grad(set_to_none=True)
+
+
+class _Tap(torch.autograd.Function):
+    """Identity on a projection output. Saves the projection input like any autograd node, so gradient
+    checkpointing frees and recomputes it, and hands (input, output gradient) to the projection's queue."""
+
+    @staticmethod
+    def forward(ctx, y, x, queue):
+        ctx.save_for_backward(x)
+        ctx.queue = queue
+        return y.view_as(y)
+
+    @staticmethod
+    def backward(ctx, dy):
+        x, = ctx.saved_tensors
+        ctx.queue(x, dy)
+        return dy, None, None
+
+
+class _Gate(torch.autograd.Function):
+    """Identity on a projection input. Its backward runs once the projection's input gradient exists,
+    that is, once the old weight is no longer needed by this backward pass."""
+
+    @staticmethod
+    def forward(ctx, x, done):
+        ctx.done = done
+        return x.view_as(x)
+
+    @staticmethod
+    def backward(ctx, dx):
+        ctx.done()
+        return dx, None
+
+
+@contextmanager
+def _stream_step(model, lr):
+    """Exact plain SGD that updates each GPT-2 matrix as soon as backward has finished with it.
+
+    For Y = X W the update is W -= lr X^T dY, applied right after dX = dY W^T is computed, so at most the
+    factors of the projections in flight are held and no dense matrix gradient is built. The tied
+    embedding/output weight gets its head part after the head's input gradient and its embedding rows at the
+    end. Works with gradient checkpointing and with a projection called several times per step (for example a
+    chunked loss): its update waits for the last call's backward.
+    """
+    layers, head, embedding = _projections(model, allow_training=True)
+    matrices = [head, *layers]
+    calls = {m: 0 for m in matrices}
+    queued = {m: [] for m in matrices}
+    state = dict(backward=False, embedding=False)
+    handles = []
+
+    @torch.no_grad()
+    def flush(module):
+        weight = module.weight
+        for x, dy in queued[module]:
+            x, dy = x.flatten(0, -2), dy.flatten(0, -2)
+            # HF Conv1D stores [in, out]. The LM head stores [out, in].
+            left, right = (dy.T, x) if module is head else (x.T, dy)
+            weight.addmm_(left, right, alpha=-lr)
+        queued[module].clear()
+
+    def gate(module):
+        def done():
+            calls[module] -= 1
+            if calls[module] < 0:
+                raise RuntimeError("direct stream: more backward calls than forward calls")
+            if calls[module] == 0:
+                flush(module)
+        return done
+
+    @torch.no_grad()
+    def embedding_rows(ids, grad):
+        if calls[head] or queued[head]:
+            raise RuntimeError("direct stream: embedding gradient arrived before the output head finished")
+        unique, inverse = torch.unique(ids.reshape(-1), return_inverse=True)
+        rows = grad.new_zeros((len(unique), grad.shape[-1]))
+        rows.index_add_(0, inverse, grad.reshape(-1, grad.shape[-1]))
+        embedding.weight.index_add_(0, unique, rows, alpha=-lr)
+        state["embedding"] = True
+
+    def before(module, args):
+        if not torch.is_grad_enabled() or _autocast():
+            if _autocast():
+                raise ValueError("direct does not support autocast")
+            return None
+        if not state["backward"]:  # recomputation during backward is not a new call
+            calls[module] += 1
+        return (_Gate.apply(args[0], gate(module)), *args[1:])
+
+    def after(module, args, output):
+        if not torch.is_grad_enabled():
+            return None
+        if module is embedding:
+            ids = args[0]
+            out = output.detach().requires_grad_(True)
+            return _Tap.apply(out, ids, lambda x, dy: embedding_rows(x, dy))
+        return _Tap.apply(output, args[0].detach(), lambda x, dy: queued[module].append((x, dy)))
+
+    def step(loss):
+        try:
+            state["backward"], state["embedding"] = True, False
+            loss.backward()
+            if any(calls.values()) or any(queued.values()) or not state["embedding"]:
+                raise RuntimeError("incomplete GPT-2 backward pass")
+            with torch.no_grad():
+                for p in model.parameters():
+                    if p.grad is not None:
+                        p.add_(p.grad, alpha=-lr)
+        finally:
+            state["backward"] = False
+            for m in matrices:
+                calls[m] = 0
+                queued[m].clear()
+            model.zero_grad(set_to_none=True)
+
+    model.zero_grad(set_to_none=True)
+    try:
+        for layer in matrices:
+            layer.weight.requires_grad_(False)
+        for layer in matrices:
+            handles.append(layer.register_forward_pre_hook(before))
+        for layer in [*matrices, embedding]:
+            handles.append(layer.register_forward_hook(after))
+        yield step
+    finally:
+        for handle in handles:
+            handle.remove()
+        for layer in matrices:
+            layer.weight.requires_grad_(True)
         model.zero_grad(set_to_none=True)
