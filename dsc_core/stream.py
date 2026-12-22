@@ -12,9 +12,10 @@ are added after that. Works with non-reentrant gradient checkpointing and with a
 step (a chunked loss). bfloat16 parameters are kept without an fp32 copy: every update is formed in fp32 and
 rounded stochastically (unbiased).
 
-Exactness needs every use of a streamed weight to go through its module. A weight that is also read directly
-(for example F.linear(x, module.weight) elsewhere) would be updated before that read's backward: such models are
-not supported, and the module types above are the only ones streamed.
+Inside its module's forward a streamed weight is replaced by a detached alias (no dense gradient); anywhere else
+the real Parameter is seen and still requires grad, so a read outside the module (for example
+F.linear(x, emb.weight)) produces a gradient for it, and that raises instead of giving a wrong update. On an error
+the step is not atomic: parameters whose backward had finished are already updated.
 """
 from contextlib import contextmanager
 
@@ -82,6 +83,7 @@ def stream_step(model, lr):
     # Stochastic rounding draws from its own generator, so it does not shift dropout or data sampling.
     rng = torch.Generator(device=params[0].device)
     rng.manual_seed(0x5D5C)
+    alias = {k: w.detach() for k, (w, _) in groups.items()}  # shares storage and version counter
 
     def factors(kind, x, dy):
         x, dy = x.flatten(0, -2), dy.flatten(0, -2)
@@ -109,7 +111,7 @@ def stream_step(model, lr):
             total = dense.pop(key)
             for kind, x, dy in queued[key]:
                 left, right = factors(kind, x, dy)
-                total.add_(left @ right)
+                total.addmm_(left, right)
             _sr_add_(weight, total, alpha=-lr, generator=rng)
         else:
             for kind, x, dy in queued[key]:
@@ -138,11 +140,10 @@ def stream_step(model, lr):
             left, right = factors(kind, x, dy)
             # Summed in the weight's own dtype: for bfloat16 the same precision as autograd's own gradient
             # accumulation, and half the memory of an fp32 buffer (206 MB for GPT-2 medium's head).
-            product = left @ right
             if key in dense:
-                dense[key].add_(product)
+                dense[key].addmm_(left, right)
             else:
-                dense[key] = product
+                dense[key] = left @ right
         else:
             queued[key].append((kind, x, dy))
 
@@ -152,12 +153,15 @@ def stream_step(model, lr):
         else:
             add_rows(groups[key][0], ids, grad)
 
-    def before(key):
+    def before(key, kind):
         def hook(module, args):
             if not torch.is_grad_enabled():
                 return None
             if _autocast():
                 raise ValueError("direct-stream does not support autocast; use bfloat16 parameters")
+            module._parameters["weight"] = alias[key]
+            if kind == "embedding":
+                return None
             if not state["backward"]:  # recomputation during backward is not a new call
                 calls[key] += 1
             x = args[0]
@@ -170,11 +174,14 @@ def stream_step(model, lr):
         def hook(module, args, output):
             if not torch.is_grad_enabled():
                 return None
+            module._parameters["weight"] = groups[key][0]
             x = args[0]
             if kind == "embedding":
                 out = output.detach().requires_grad_(True)
                 return _Tap.apply(out, x, lambda ids, dy: embedding_grad(key, ids, dy))
             gated = x.requires_grad
+            if not output.requires_grad:  # no bias and no input gradient: tap a fresh leaf
+                output = output.detach().requires_grad_(True)
 
             def take(xx, dy):
                 matrix_grad(key, kind, xx, dy)
@@ -182,6 +189,10 @@ def stream_step(model, lr):
                     finish_call(key)
             return _Tap.apply(output, x.detach(), take)
         return hook
+
+    def outside(p):
+        raise RuntimeError("direct-stream: a streamed weight was read outside its Linear/Embedding/Conv1D "
+                           "module; this model needs update='in-backward' or 'standard'")
 
     @torch.no_grad()
     def in_backward(p):
@@ -192,8 +203,13 @@ def stream_step(model, lr):
         try:
             state["backward"] = True
             loss.backward()
-            if any(calls.values()) or any(queued.values()) or dense or any(rows.values()):
-                raise RuntimeError("direct-stream: incomplete backward pass")
+            for key in groups:
+                if calls[key] and queued[key]:
+                    raise RuntimeError("direct-stream: incomplete backward pass")
+                if calls[key] or key in dense or rows[key]:
+                    # Calls whose output never reached the loss contribute zero: apply what did arrive.
+                    calls[key] = 0
+                    flush(key)
             with torch.no_grad():
                 for p in params:
                     if p.grad is not None:
@@ -210,10 +226,9 @@ def stream_step(model, lr):
     model.zero_grad(set_to_none=True)
     try:
         for key, (w, modules) in groups.items():
-            w.requires_grad_(False)
+            handles.append(w.register_post_accumulate_grad_hook(outside))
             for module, kind in modules:
-                if kind != "embedding":
-                    handles.append(module.register_forward_pre_hook(before(key)))
+                handles.append(module.register_forward_pre_hook(before(key, kind)))
                 handles.append(module.register_forward_hook(after(key, kind)))
         for p in params:
             if id(p) not in streamed:
@@ -222,6 +237,7 @@ def stream_step(model, lr):
     finally:
         for handle in handles:
             handle.remove()
-        for w, _ in groups.values():
-            w.requires_grad_(True)
+        for w, modules in groups.values():
+            for module, _ in modules:
+                module._parameters["weight"] = w
         model.zero_grad(set_to_none=True)

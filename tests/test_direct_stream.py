@@ -114,9 +114,6 @@ class DirectStreamTest(unittest.TestCase):
         rounded = plain_loss(b.double(), held_out).item()
         self.assertLess(abs(rounded - exact), 0.02 * (start - exact))
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class AnyModelStreamTest(unittest.TestCase):
     """direct-stream on models other than GPT-2: exact against torch SGD in fp64."""
@@ -183,3 +180,38 @@ class AnyModelStreamTest(unittest.TestCase):
             m.gradient_checkpointing_enable(dict(use_reentrant=False))
             return m.train()
         self.run_pair(make, [torch.randint(0, 97, (2, 24)) for _ in range(3)], plain_loss)
+
+    def test_bias_free_first_layer_on_raw_inputs(self):
+        make = lambda: torch.nn.Sequential(torch.nn.Linear(6, 16, bias=False), torch.nn.Tanh(), torch.nn.Linear(16, 3))
+        data = [(torch.randn(10, 6, dtype=torch.float64), torch.randint(0, 3, (10,))) for _ in range(3)]
+        self.run_pair(make, data, lambda m, d: torch.nn.functional.cross_entropy(m(d[0]), d[1]))
+
+    def test_unused_branch_is_not_an_error(self):
+        class Aux(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.body, self.head, self.aux = torch.nn.Linear(5, 8), torch.nn.Linear(8, 2), torch.nn.Linear(8, 3)
+
+            def forward(self, x):
+                h = torch.tanh(self.body(x))
+                self.aux(h)  # computed, never used by the loss
+                return self.head(h)
+        self.run_pair(Aux, [torch.randn(7, 5, dtype=torch.float64) for _ in range(3)], lambda m, x: m(x).pow(2).mean())
+
+    def test_weight_read_outside_its_module_raises(self):
+        class Functional(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.emb, self.mix = torch.nn.Embedding(11, 6), torch.nn.Linear(6, 6)
+
+            def forward(self, ids):
+                return torch.nn.functional.linear(torch.tanh(self.mix(self.emb(ids))), self.emb.weight)
+        model = Functional().double()
+        ids = torch.randint(0, 11, (4, 5))
+        with sgd_step(model, 0.1, "direct-stream") as step:
+            with self.assertRaises(RuntimeError):
+                step(torch.nn.functional.cross_entropy(model(ids).flatten(0, 1), ids.flatten()))
+
+
+if __name__ == "__main__":
+    unittest.main()
