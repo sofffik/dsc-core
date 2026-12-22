@@ -130,3 +130,19 @@ Weights + update state alone: Qwen2.5-0.5B / 1.5B / 3B = 0.49 / 1.54 / 3.09 G pa
 38. `direct-stream` bf16: 3B fits at ~7-8 GB (weights 6.2 GB + activations), the only SGD-style method below
     LOMO bf16 by 0.1-0.5 GB; `direct-stream` fp32: 3B fits at ~13-14 GB where fp32 torch SGD does not.
 39. T4 has no bfloat16 tensor cores: bf16 step times are not representative; memory is.
+
+## Job H: Adafactor without matrix gradients (laptop RTX 4050, written 2026-12-22 15:30 before any GPU run)
+
+Streamed Adafactor (no momentum) = the transformers update exactly (fp64 tests pass, max diff < 1e-11); on CPU fp32
+GPT-2 tiny, 5 steps, losses equal to 4 decimals. Methods: hf_adafactor (dense gradients), adalomo (fused in
+backward, one dense gradient at a time), dsc_stream_adafactor; fp32 and bf16; GPT-2 medium and large, 1 x 128 and
+2 x 1024, checkpointing + chunked loss.
+
+40. Peak memory, large 1 x 128: stream Adafactor ~3.4 GB fp32 (stream SGD 3.10 + one dense buffer for the tied
+    embedding, 0.26 GB); AdaLomo ~3.8 GB (like LOMO 3.73); hf_adafactor fp32 runs out of memory (weights + gradients
+    6.2 GB). bf16: stream Adafactor ~1.75 GB, AdaLomo bf16 ~2.1 GB.
+41. At 2 x 1024 the stream and AdaLomo are within 0.1 GB of each other (activations dominate), as for SGD.
+42. Step time: stream Adafactor 1.5-2.0x stream SGD (three passes over each weight-gradient product), and slower
+    than AdaLomo at 2 x 1024.
+43. Decision: if 40 holds, the method is "adaptive update in SGD memory"; the saving over AdaLomo is mainly the
+    head of an UNTIED model (vocabulary x width), which the cloud job measures on a model without tied weights.

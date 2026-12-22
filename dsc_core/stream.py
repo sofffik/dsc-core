@@ -18,6 +18,7 @@ F.linear(x, emb.weight)) produces a gradient for it, and that raises instead of 
 the step is not atomic: parameters whose backward had finished are already updated.
 """
 from contextlib import contextmanager
+import math
 
 import torch
 
@@ -60,9 +61,83 @@ def stream_groups(model):
     return {k: v for k, v in groups.items() if k not in refused}
 
 
+_BLOCK = 1 << 22  # elements of a transient gradient block (16 MB in fp32)
+
+
+class Adafactor:
+    """Adafactor without momentum, the same update as transformers.optimization.Adafactor(lr=lr,
+    relative_step=False, scale_parameter=False, warmup_init=False, beta1=None): factored second moments for
+    matrices, a full one for vectors, update clipping at RMS `clip_threshold`.
+
+    For a streamed matrix the gradient G = sum dY^T X is never stored: three passes over row blocks of G
+    rebuilt from the held factors give the row/column mean squares, the update RMS for clipping, and the update
+    D_r^-1/2 G D_c^-1/2 itself. Memory is one block plus a row and a column vector per matrix; the cost is about
+    three weight-gradient products instead of one. A tied input/output embedding (and a reused module) is
+    summed into one weight-sized buffer first, as for SGD.
+    """
+    linear = False
+
+    def __init__(self, eps=1e-30, clip_threshold=1.0, decay_rate=-0.8, weight_decay=0.0):
+        self.eps, self.clip, self.decay, self.wd = eps, clip_threshold, decay_rate, weight_decay
+        self.state = {}
+
+    def _begin(self, p):
+        st = self.state.setdefault(id(p), {"step": 0})
+        st["step"] += 1
+        return st, 1.0 - math.pow(st["step"], self.decay)
+
+    @torch.no_grad()
+    def vector(self, p, grad, lr, apply):
+        st, beta = self._begin(p)
+        g = grad.float() if grad.dtype == torch.bfloat16 else grad
+        if p.dim() >= 2:  # a matrix the stream does not handle: dense factored update
+            return self.matrix(p, lambda r0, r1: g[r0:r1].clone(), lr, apply, st, beta)
+        v = st.setdefault("v", torch.zeros_like(g))
+        v.mul_(beta).add_(g * g + self.eps, alpha=1.0 - beta)
+        u = v.rsqrt().mul_(g)
+        u.div_((u.norm() / math.sqrt(u.numel()) / self.clip).clamp_(min=1.0))
+        apply(p, u, lr)
+
+    @torch.no_grad()
+    def matrix(self, w, block, lr, apply, st=None, beta=None):
+        """block(r0, r1) -> rows r0:r1 of the gradient (fp32 or fp64)."""
+        if st is None:
+            st, beta = self._begin(w)
+        rows_n, cols_n = w.shape
+        acc = torch.float64 if w.dtype == torch.float64 else torch.float32
+        step = max(1, _BLOCK // cols_n)
+        spans = [(r0, min(rows_n, r0 + step)) for r0 in range(0, rows_n, step)]
+        row_sq = torch.empty(rows_n, dtype=acc, device=w.device)
+        col_sq = torch.zeros(cols_n, dtype=acc, device=w.device)
+        for r0, r1 in spans:
+            g2 = block(r0, r1).square()
+            row_sq[r0:r1] = g2.sum(1)
+            col_sq += g2.sum(0)
+        r = st.setdefault("row", torch.zeros(rows_n, dtype=acc, device=w.device))
+        c = st.setdefault("col", torch.zeros(cols_n, dtype=acc, device=w.device))
+        r.mul_(beta).add_(row_sq / cols_n + self.eps, alpha=1.0 - beta)
+        c.mul_(beta).add_(col_sq / rows_n + self.eps, alpha=1.0 - beta)
+        rf = (r / r.mean()).rsqrt_().unsqueeze(1)
+        cf = c.rsqrt().unsqueeze(0)
+        sq = torch.zeros((), dtype=acc, device=w.device)
+        for r0, r1 in spans:
+            sq += block(r0, r1).mul_(rf[r0:r1]).mul_(cf).square().sum()
+        scale = 1.0 / max(1.0, math.sqrt(sq.item() / w.numel()) / self.clip)
+        for r0, r1 in spans:
+            apply(w, block(r0, r1).mul_(rf[r0:r1]).mul_(cf).mul_(scale), lr, r0)
+
+
+class _SGD:
+    linear = True
+
+
 @contextmanager
-def stream_step(model, lr):
-    """Yield step(loss): one backward pass and one exact plain SGD update, streamed per weight."""
+def stream_step(model, lr, optimizer=None):
+    """Yield step(loss): one backward pass and one optimizer update, streamed per weight.
+
+    optimizer None is exact plain SGD; an Adafactor() instance (keep it across contexts to keep its state)
+    gives the factored adaptive update without storing matrix gradients."""
+    rule = optimizer if optimizer is not None else _SGD()
     params = list(model.parameters())
     if not params or not all(p.requires_grad for p in params):
         raise ValueError("direct-stream needs every parameter trainable")
@@ -84,6 +159,24 @@ def stream_step(model, lr):
     rng = torch.Generator(device=params[0].device)
     rng.manual_seed(0x5D5C)
     alias = {k: w.detach() for k, (w, _) in groups.items()}  # shares storage and version counter
+    # A non-linear rule needs the whole gradient of a tied weight before it can update it.
+    tied = {k for k, (_, mods) in groups.items() if any(kd == "embedding" for _, kd in mods)
+            and any(kd != "embedding" for _, kd in mods)}
+
+    @torch.no_grad()
+    def apply(w, u, lr_, r0=None):
+        """w[r0:r0+len(u)] (all of w if r0 is None) -= lr_ * (u + weight_decay * w)."""
+        part = w if r0 is None else w[r0:r0 + u.shape[0]]
+        wd = getattr(rule, "wd", 0.0)
+        if w.dtype == torch.bfloat16:
+            value = part.float()
+            if wd:
+                u = u.add(value, alpha=wd)
+            _round_into(part, value.sub_(u, alpha=lr_), rng)
+        else:
+            if wd:
+                part.mul_(1.0 - lr_ * wd)
+            part.sub_(u.to(part.dtype), alpha=lr_)
 
     def factors(kind, x, dy):
         x, dy = x.flatten(0, -2), dy.flatten(0, -2)
@@ -104,7 +197,36 @@ def stream_step(model, lr):
             weight.index_add_(0, unique, total, alpha=-lr)
 
     @torch.no_grad()
+    def flush_rule(key):
+        weight = groups[key][0]
+        acc = torch.float64 if weight.dtype == torch.float64 else torch.float32
+        pairs = [factors(kind, x, dy) for kind, x, dy in queued[key]]
+        buf = dense.pop(key, None)
+        sparse = []
+        for ids, grad in rows[key]:
+            unique, inverse = torch.unique(ids.reshape(-1), return_inverse=True)
+            total = grad.new_zeros((len(unique), grad.shape[-1]), dtype=acc)
+            total.index_add_(0, inverse, grad.reshape(-1, grad.shape[-1]).to(acc))
+            sparse.append((unique, total))
+
+        def block(r0, r1):
+            g = torch.zeros((r1 - r0, weight.shape[1]), dtype=acc, device=weight.device)
+            if buf is not None:
+                g += buf[r0:r1]
+            for left, right in pairs:
+                g += (left[r0:r1] @ right).to(acc)
+            for unique, total in sparse:
+                keep = (unique >= r0) & (unique < r1)
+                g.index_add_(0, unique[keep] - r0, total[keep])
+            return g
+        rule.matrix(weight, block, lr, apply)
+        queued[key].clear()
+        rows[key].clear()
+
+    @torch.no_grad()
     def flush(key):
+        if not rule.linear:
+            return flush_rule(key)
         weight = groups[key][0]
         if key in dense:
             # One rounding per step: the last call joins the sum of the earlier ones.
@@ -129,12 +251,12 @@ def stream_step(model, lr):
         calls[key] -= 1
         if calls[key] < 0:
             raise RuntimeError("direct-stream: more backward than forward calls (reentrant checkpointing?)")
-        if calls[key] == 0:
+        if calls[key] == 0 and (rule.linear or key not in tied):
             flush(key)
 
     @torch.no_grad()
     def matrix_grad(key, kind, x, dy):
-        if calls[key] > 1:
+        if calls[key] > 1 or (not rule.linear and key in tied):
             # Not the last call: the old weight is still needed. Sum into one weight-sized buffer instead of
             # holding these factors (for an output head, a vocabulary-wide dY per call).
             left, right = factors(kind, x, dy)
@@ -148,7 +270,7 @@ def stream_step(model, lr):
             queued[key].append((kind, x, dy))
 
     def embedding_grad(key, ids, grad):
-        if calls[key]:
+        if calls[key] or not rule.linear:  # a non-linear rule needs every row first
             rows[key].append((ids, grad))  # a tied matrix use is still pending: wait for it
         else:
             add_rows(groups[key][0], ids, grad)
@@ -196,7 +318,10 @@ def stream_step(model, lr):
 
     @torch.no_grad()
     def in_backward(p):
-        _sr_add_(p, p.grad, alpha=-lr, generator=rng)
+        if rule.linear:
+            _sr_add_(p, p.grad, alpha=-lr, generator=rng)
+        else:
+            rule.vector(p, p.grad, lr, apply)
         p.grad = None
 
     def step(loss):
@@ -204,16 +329,16 @@ def stream_step(model, lr):
             state["backward"] = True
             loss.backward()
             for key in groups:
-                if calls[key] and queued[key]:
+                if calls[key] and queued[key] and key not in tied:
                     raise RuntimeError("direct-stream: incomplete backward pass")
-                if calls[key] or key in dense or rows[key]:
+                if calls[key] or key in dense or rows[key] or queued[key]:
                     # Calls whose output never reached the loss contribute zero: apply what did arrive.
                     calls[key] = 0
                     flush(key)
             with torch.no_grad():
                 for p in params:
                     if p.grad is not None:
-                        _sr_add_(p, p.grad, alpha=-lr, generator=rng)
+                        in_backward(p)
         finally:
             state["backward"] = False
             for k in groups:

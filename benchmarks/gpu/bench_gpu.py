@@ -302,6 +302,28 @@ def make_update(name, model, lr):
             dsc(loss)
             return loss.detach(), pos
         return step, stack
+    if name == "dsc_stream_adafactor":
+        from dsc_core.stream import Adafactor, stream_step
+        dsc = stack.enter_context(stream_step(model, lr, Adafactor()))
+
+        def step(loss_fn, tokens):
+            loss, pos = loss_fn(model, tokens)
+            dsc(loss)
+            return loss.detach(), pos
+        return step, stack
+    if name == "adalomo":  # same Adafactor statistics, fused in backward from each dense gradient
+        from lomo_optim import AdaLomo
+        opt = AdaLomo(model, lr=lr)
+
+        def step(loss_fn, tokens):
+            loss, pos = loss_fn(model, tokens)
+            opt.fused_backward(loss, lr)
+            return loss.detach(), pos
+        return step, stack
+    if name == "hf_adafactor":  # transformers Adafactor, dense gradients, the reference update
+        from transformers.optimization import Adafactor
+        opt = Adafactor(params, lr=lr, relative_step=False, scale_parameter=False, warmup_init=False)
+        return backward_then(lambda: (opt.step(), opt.zero_grad(set_to_none=True))), stack
     if name == "lomo":
         from lomo_optim import Lomo
         opt = Lomo(model, lr=lr)
@@ -323,7 +345,8 @@ def make_update(name, model, lr):
 
 
 UPDATE_METHODS = ["torch_sgd", "dsc_inbackward", "dsc_direct", "dsc_stream", "dsc_auto", "lomo", "optimi_sgd",
-                  "torch_adamw", "torch_adamw_amp", "dsc_adamw", "optimi_adamw"]
+                  "torch_adamw", "torch_adamw_amp", "dsc_adamw", "optimi_adamw",
+                  "hf_adafactor", "adalomo", "dsc_stream_adafactor"]
 INPUT_METHODS = {"all_rows": plain_loss, "torch_unique": unique_loss, "dsc_grouped": dsc_loss("grouped"),
                  "dsc_adaptive": dsc_loss("adaptive"), "plain_prefix": prefix_loss,
                  "dsc_prefix": dsc_loss("prefix")}
