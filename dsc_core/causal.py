@@ -23,7 +23,7 @@ def causal_loss(model, tokens, method="adaptive"):
 
     Baseline encodes every row. Grouped merges identical T-token inputs.
     Adaptive uses grouping when it can eliminate at least one row in eight.
-    Prefix also shares partial inputs on supported CPU GPT-2 models.
+    Prefix also shares partial inputs (any transformers decoder without sliding windows).
     No activations are cached across calls.
     """
     loss, rows, _ = causal_loss_stats(model, tokens, method)
@@ -52,7 +52,8 @@ def causal_loss_stats(model, tokens, method="adaptive"):
     x = tokens[:, :-1].contiguous()
     batch, length = x.shape
     if method == "prefix":
-        from .prefix import model_limit, plan, tree_loss
+        from .prefix import plan
+        from .shared_prefix import model_limit, tree_loss
         limit = model_limit(model)
         if length > limit:
             raise ValueError("context exceeds the model position limit")

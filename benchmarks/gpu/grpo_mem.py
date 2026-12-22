@@ -1,7 +1,8 @@
 """GRPO-shaped training step: one prompt of P tokens, K completions of C tokens, loss -(advantage * log-prob).
 
 Layouts: `separate` (K sequences of P + C tokens, the usual trainer) and `shared` (dsc_core.shared_prefix: the
-prompt runs once). Optimizers from bench_gpu.make_update; `_bf16` = bfloat16 weights without an fp32 copy.
+prompt runs once); a `_cpu` suffix keeps every tensor saved for backward in pinned CPU memory
+(torch.autograd.graph.save_on_cpu: with checkpointing, the layer inputs). Optimizers from bench_gpu.make_update; `_bf16` = bfloat16 weights without an fp32 copy.
 Models are built from the published Qwen2.5 configurations with random weights (memory and time do not depend on
 the values; nothing is downloaded). Gradient checkpointing (non-reentrant) is on for every run.
 """
@@ -59,7 +60,10 @@ def run(size, P, K, C, layout, method, steps=4, lr=1e-6):
         r["weights_bytes"] = torch.cuda.memory_allocated()
         torch.cuda.reset_peak_memory_stats()
         step, stack = B.make_update(method.removesuffix("_bf16"), model, lr)
-        fn = group_logprobs if layout == "shared" else separate_logprobs
+        fn = group_logprobs if layout.startswith("shared") else separate_logprobs
+        import contextlib
+        saved = (lambda: torch.autograd.graph.save_on_cpu(pin_memory=True)) if layout.endswith("_cpu") \
+            else contextlib.nullcontext
         gen = torch.Generator().manual_seed(0)
         times = []
         for _ in range(steps):
@@ -68,7 +72,8 @@ def run(size, P, K, C, layout, method, steps=4, lr=1e-6):
             adv = torch.randn(K, generator=gen).cuda()
 
             def loss_fn(m, _tokens):
-                return -(adv[:, None] * fn(m, prompt, comps)).mean(), K * C
+                with saved():
+                    return -(adv[:, None] * fn(m, prompt, comps)).mean(), K * C
             torch.cuda.synchronize(); t0 = time.perf_counter()
             loss, _ = step(loss_fn, None)
             torch.cuda.synchronize(); times.append(time.perf_counter() - t0)

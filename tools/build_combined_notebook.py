@@ -42,7 +42,7 @@ for folder in ("benchmarks", "dsc_core", "tests"):
     (work / folder).mkdir()
 print("GPU", torch.cuda.get_device_name(0), "• PyTorch", torch.__version__)''')
 
-for path in ("LICENSE.md", "COMMERCIAL.md"):
+for path in ("LICENSE",):
     bundle(path)
 for module in ("__init__", "finetune", "model", "scoring", "weights", "training", "packed",
                "torch_backend", "causal", "prefix", "batching", "sgd", "direct", "gpt_checkpoint", "tune_gpt2"):

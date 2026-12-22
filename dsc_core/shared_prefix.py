@@ -37,9 +37,12 @@ def _attention(module, query, key, value, attention_mask, scaling=None, dropout=
         raise ValueError("shared-prefix attention does not support attention dropout")
     if kwargs.get("sliding_window"):
         raise ValueError("shared-prefix attention does not support sliding-window layers")
-    P, K, C = dsc_layout
     n = query.shape[1] // key.shape[1]
     key, value = _repeat_heads(key, n), _repeat_heads(value, n)
+    if isinstance(dsc_layout, torch.Tensor):  # a prefix tree: each node sees its ancestors and itself
+        out = F.scaled_dot_product_attention(query, key, value, attn_mask=dsc_layout, scale=scaling)
+        return out.transpose(1, 2).contiguous(), None
+    P, K, C = dsc_layout
     qp, kp, vp = query[:, :, :P], key[:, :, :P], value[:, :, :P]
     out = [F.scaled_dot_product_attention(qp, kp, vp, is_causal=True, scale=scaling)]
     if C:
@@ -123,3 +126,46 @@ def separate_logprobs(model, prompt, completions):
     seqs = torch.cat([prompt.expand(K, -1), completions], 1)
     logits = _wide(model(seqs[:, :-1], use_cache=False).logits[:, P - 1:])
     return torch.log_softmax(logits, -1).gather(-1, completions[..., None])[..., 0]
+
+
+def tree_loss(model, tree, targets, logits_budget=1 << 25):
+    """Mean next-token loss of the rows of a prefix tree (dsc_core.prefix.plan) for any HF decoder: every
+    distinct prefix runs once, each node attends to its ancestors, positions restart on every path."""
+    dev = model.get_input_embeddings().weight.device
+    size = len(tree.ids)
+    paths = torch.tensor(tree.paths, dtype=torch.long, device=dev)
+    # A node's first path lists all its ancestors; later entries of that path have larger indices.
+    columns = paths[tree.owners]
+    allowed = torch.zeros(size, size, dtype=torch.bool, device=dev)
+    allowed.scatter_(1, columns, columns <= torch.arange(size, device=dev)[:, None])
+    _install(model)
+    h = model.base_model(input_ids=torch.tensor([tree.ids], device=dev),
+                         position_ids=torch.tensor([tree.depths], device=dev), use_cache=False,
+                         dsc_layout=allowed).last_hidden_state[0]
+    head = model.get_output_embeddings()
+    targets = targets.to(dev)
+    rows, length = paths.shape
+    chunk = max(1, logits_budget // (head.weight.shape[0] * rows))
+    from torch.utils.checkpoint import checkpoint
+
+    def piece(hh, tt):
+        return F.cross_entropy(_wide(head(hh)).flatten(0, 1), tt.flatten(), reduction="sum")
+    total = sum(checkpoint(piece, h[paths[:, s:s + chunk]], targets[:, s:s + chunk], use_reentrant=False)
+                for s in range(0, length, chunk))
+    return total / targets.numel()
+
+
+def model_limit(model):
+    """Longest context of a supported model (a transformers decoder with a language-model head)."""
+    config = getattr(model, "config", None)
+    if config is None or not hasattr(model, "base_model") or model.get_output_embeddings() is None:
+        raise ValueError("prefix needs a transformers causal language model")
+    if getattr(config, "add_cross_attention", False) or getattr(config, "sliding_window", None) and \
+            getattr(config, "use_sliding_window", True):
+        raise ValueError("prefix does not support cross-attention or sliding-window models")
+    if len({p.device for p in model.parameters()}) != 1:
+        raise ValueError("prefix needs the model on one device")
+    for name in ("max_position_embeddings", "n_positions"):
+        if getattr(config, name, None):
+            return getattr(config, name)
+    raise ValueError("model config has no position limit")

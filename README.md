@@ -1,104 +1,132 @@
-# DSC Core 0.9.0
+# DSC Core
 
-**Dynamic Structural Compression for repeated text and code.** DSC Core avoids some repeated work when text or training examples repeat. It contains a small NumPy byte model that, after an edit, rescores only the positions whose 16-byte window changed (also after text moves), and tools for GPT-2 training in PyTorch: repeated rows run once, shared prefixes run once, and plain SGD can update weights without building dense gradients. Most of these are known techniques (see [Prior art](#prior-art)). The evidence is reviewed in [docs/REVIEW-2026-12-22.md](docs/REVIEW-2026-12-22.md).
+**Full fine-tuning and RL for any Hugging Face language model in little GPU memory, with exact updates.**
+
+[![Tests](https://github.com/sofffik/dsc-core/actions/workflows/tests.yml/badge.svg)](https://github.com/sofffik/dsc-core/actions/workflows/tests.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+
+DSC (Dynamic Structural Compression) avoids work that repeats. For training this means three things that combine:
+
+- **Shared prompt, run once.** In GRPO/PPO a prompt has 8-64 sampled completions. DSC Core runs the prompt once
+  and lets every completion attend to it, with the log-probabilities and gradients of separate sequences.
+  Works for any `transformers` decoder (Qwen, Llama, Mistral, GPT-2, ...), also with prefix trees.
+- **No weight gradients stored.** `direct-stream` updates every weight matrix inside the backward pass from its
+  input and output gradient (exact SGD), so no gradient tensor is ever built, also with gradient checkpointing.
+- **Adaptive update in SGD memory.** A streamed Adafactor gives the `transformers` Adafactor update (no momentum)
+  without storing gradients; bfloat16 weights need no fp32 copy (unbiased stochastic rounding).
+
+## Result: GRPO step on a 6 GB laptop GPU
+
+One prompt of 2,048 tokens, 8 completions of 256 tokens, Qwen2.5-0.5B shape, bfloat16, gradient checkpointing,
+RTX 4050 Laptop (6 GB). Peak memory and time per step ([raw data](benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl),
+[predictions written before the run](benchmarks/gpu/PREDICTION.md)).
+
+| Optimizer | 8 separate sequences (usual trainer) | Shared prompt (DSC Core) |
+| --- | --- | --- |
+| `torch` AdamW (fused) | out of memory | 4.10 GB, 1.48 s |
+| AdaLomo | out of memory | 2.47 GB, 1.88 s |
+| LOMO | out of memory | 1.96 GB, 1.41 s |
+| **`direct-stream` SGD** | out of memory | **1.76 GB**, 1.74 s |
+| **streamed Adafactor** | out of memory | **1.79 GB**, 2.39 s |
+
+The Qwen2.5-1.5B shape (3.1 GB of weights) also trains on the same card with the shared prompt: 4.07 GB with
+`direct-stream` SGD (4.2 s per step), 4.36 GB with streamed Adafactor (12.2 s per step: its three passes over each
+gradient product make it about 3x slower than SGD at this size).
+
+```mermaid
+flowchart LR
+    P["prompt<br/>2,048 tokens"] --> S["one packed stream<br/>prompt + 8 x 255 tokens"]
+    C["8 completions<br/>256 tokens each"] --> S
+    S --> L["each layer: projections see<br/>every prompt token once;<br/>attention: completion -> prompt + itself"]
+    L --> B["backward: W -= lr x f(X^T dY)<br/>applied as soon as dX exists"]
+    B --> N["no stored weight gradients,<br/>4,096 instead of 18,432 token activations"]
+```
 
 ## Install
 
-Python 3.10 or later, with PyTorch and Transformers for GPT-2:
+Python 3.10 or later:
 
 ```sh
-pip install "dsc-core[gpt2] @ git+https://github.com/sofffik/dsc-core@gpu-comparisons"
+pip install "dsc-core[hf] @ git+https://github.com/sofffik/dsc-core"
 ```
 
-From a checkout: `pip install .` (NumPy only), `pip install ".[torch]"` or `pip install ".[gpt2]"`.
+From a checkout: `pip install .` (NumPy only), `pip install ".[torch]"` or `pip install ".[hf]"`.
 
-## Example
+## Example: one GRPO-style update
 
-A tiny random GPT-2, no download, on CPU. The second four rows repeat the first four. Shortened from [examples/quickstart.py](examples/quickstart.py), which also uses CUDA when available.
+A tiny random Qwen2, no download ([examples/grpo_quickstart.py](examples/grpo_quickstart.py)); replace the model
+with `AutoModelForCausalLM.from_pretrained(...)` for a real one.
 
 ```python
-import torch; from transformers import GPT2Config, GPT2LMHeadModel
-from dsc_core.causal import causal_loss_stats; from dsc_core.sgd import sgd_step
-config = GPT2Config(vocab_size=257, n_positions=128, n_embd=64, n_layer=2, n_head=4)
-config._attn_implementation = "sdpa"
-model = GPT2LMHeadModel(config).eval()
-tokens = torch.randint(257, (4, 65)).repeat(2, 1)  # 8 rows, 4 distinct
-with sgd_step(model, 1e-3, "in-backward") as step:  # SGD during the backward pass
-    loss, encoded, positions = causal_loss_stats(model, tokens, "adaptive")
-    step(loss)
-print(loss.item(), encoded, positions)  # encoded: rows actually run
+from dsc_core.shared_prefix import group_logprobs
+from dsc_core.stream import Adafactor, stream_step
+
+model.gradient_checkpointing_enable(dict(use_reentrant=False))
+optimizer = Adafactor()                                  # omit for exact plain SGD
+with stream_step(model, lr=1e-6, optimizer=optimizer) as step:
+    for prompt, completions, advantages in batches:      # (P,), (K, C), (K,)
+        logp = group_logprobs(model, prompt, completions)   # (K, C), as K separate sequences
+        step(-(advantages[:, None] * logp).mean())       # backward + streamed update
 ```
+
+Other entry points: `causal_loss_stats(model, tokens, "prefix" | "grouped" | "adaptive")` for ordinary batches
+whose rows repeat or share prefixes (any decoder), and `sgd_step(model, lr, "direct-stream" | "in-backward")`.
 
 ## What is measured
 
-Times are for the setting shown and should not be added together.
+All numbers come from runs in this repository; predictions were written before each run, and misses are kept.
+Memory and time use random weights of the stated shape (they do not depend on the values).
 
-### GPU: Tesla T4 (package 0.2.1, 1.43 M parameter byte model)
+| Claim | Setting | Device |
+| --- | --- | --- |
+| Shared prompt + `direct-stream`: 1.76 GB where 8 separate sequences run out of memory with every optimizer | GRPO step above | RTX 4050, 6 GB |
+| `direct-stream` bf16: 1.60 GB vs 2.00 GB for LOMO bf16, 0.37 s vs 0.60 s per step | GPT-2 large, 1 x 128 tokens, checkpointing | RTX 4050 |
+| Streamed Adafactor bf16: 1.75 GB vs 2.25 GB for AdaLomo, 3.97 GB for `transformers` Adafactor | same | RTX 4050 |
+| `direct-stream` and streamed Adafactor equal plain SGD / `transformers` Adafactor | max difference below 1e-11, fp64 | CPU tests |
+| Shared prompt and prefix trees equal separate sequences, log-probs and gradients | fp64, Llama and Qwen2, with checkpointing | CPU tests |
+| At 2 x 1024 tokens `direct-stream` saves no memory over LOMO (activations dominate) | GPT-2 large, checkpointing | RTX 4050 |
+| Byte model: rescoring after an edit reused 79.9 % of scores, 1.63 s vs 7.52 s | 16-byte-window model, 45 real edits | CPU |
 
-| Claim | Setting | Trials | Device |
-| --- | --- | --- | --- |
-| `fast-auto` took 41-42% less time than the full baseline | batches 256 and 1024, 26-28% repeated rows (same offset in C revisions) | 6 | T4 |
-| 16-19% less time, from the faster execution path; grouping skipped no rows | same model, random rows | 6 | T4 |
-
-### GPU: RTX 4050 laptop, 6 GB (GPT-2 small shape, random weights, byte tokens)
-
-Time per step, as a ratio (below 1 is faster). Details and raw runs: [benchmarks/gpu/RESULTS.md](benchmarks/gpu/RESULTS.md). The [predictions](benchmarks/gpu/PREDICTION.md) were written before the runs.
-
-| Claim | Setting | Trials | Device |
-| --- | --- | --- | --- |
-| `direct`: 0.962 (text) / 0.953 (code) of fused `torch` SGD | 2 rows x 1024 tokens, no repeats | 3 seeds | RTX 4050 |
-| `in-backward`: 0.980 / 0.980; LOMO: 0.987 / 0.979; Optimi SGD: 0.980 / 0.989 | same | 3 seeds | RTX 4050 |
-| bf16 autocast AdamW: 0.552 / 0.560 of fused `torch` SGD (not a DSC method) | same | 3 seeds | RTX 4050 |
-| DSC grouped: 0.782; `torch.unique`: 0.821 (ratio to all rows) | 4 x 512, 27% repeated rows, fused AdamW | 3 seeds | RTX 4050 |
-| DSC prefix tree: 0.551; plain shared prefix: 0.534 | 4 x 512, 384 tokens shared | 3 seeds | RTX 4050 |
-| DSC prefix tree: 0.426; plain shared prefix: 0.454 | 4 x 512, 448 tokens shared | 3 seeds | RTX 4050 |
-| DSC prefix tree: 0.991; DSC grouped: 1.019 (no gain) | 4 x 512, ordinary text | 3 seeds | RTX 4050 |
-
-A Tesla T4 run with real GPT-2 weights is pending.
-
-### CPU
-
-| Claim | Setting | Trials | Device |
-| --- | --- | --- | --- |
-| Edit rescoring reused 79.87% of scores; 1.630 s vs 7.519 s for full rescoring | 16-byte-window byte model, 45 real edits | median per edit | CPU |
-| GPT-2 `--update auto`: 60.14 s vs 87.95 s, peak memory 20.6% lower | 100 steps, 8 x 16 tokens, vs `torch.optim.SGD(foreach=False)` | 1 per method | CPU, 4 threads |
-| Direct SGD: 196 vs 140 target tokens/s for plain PyTorch | 8 x 16, 2 timed steps after 1 warm-up | 6 | CPU |
-| Prefix sharing with direct SGD: 2.44 s vs 3.56 s for Optimi | 8 x 16, 12 of 16 tokens shared by construction, 6 updates | 2 | CPU |
-| Prefix sharing on 51 real revisions: up to 4.90% fewer positions at 16 tokens, 0% at 512 | position counts only, no timing | n/a | CPU |
-| Byte-model `fast-auto`: 19-20% less time than `auto` | 36 steps | 4 seeds | CPU |
+Full tables, the older GPT-2 CPU and T4 results and every raw run: [benchmarks/gpu/RESULTS.md](benchmarks/gpu/RESULTS.md),
+[benchmarks/README.md](benchmarks/README.md). Review of claims and prior art: [docs/REVIEW-2026-12-22.md](docs/REVIEW-2026-12-22.md).
 
 ## Limits
 
-- The older GPT-2 timings are CPU measurements at 8 rows x 16 tokens. They say little about training at 512-4096 tokens.
-- Their reference, `foreach=False` SGD, is the slowest PyTorch SGD. Several rest on one or two short runs.
-- `direct` is plain SGD only, fp32 or fp64. `direct` and `prefix` refuse mixed precision, which was about 1.8x faster on the RTX 4050.
-- Memory: on a 6 GB RTX 4050, `in-backward` and `direct` train GPT-2 large (fp32) where fused `torch` SGD runs out of memory; `direct` needs 5-25 % less than LOMO / Optimi at 1 x 128 tokens. At 2 x 1024 tokens nothing saves memory without gradient checkpointing and a chunked loss, and `direct` refuses both. `direct-stream` (this branch) accepts them and needed 17-39 % less peak memory than LOMO at 1 x 128 tokens with checkpointing, 0-4 % less at 2 x 1024.
-- Repeated-input methods (grouping, prefix sharing, edit reuse) only help when inputs repeat.
-- `prefix` is limited to 4,096 inputs and 1,024 tree nodes.
-- On the file-revision input test, two of three seeds were 5x slower for `torch.unique` and the plain shared prefix; the cause is not confirmed.
-- On this branch `direct` and `prefix` also run on CUDA; `main` restricts them to CPU.
-- The byte model measures how surprising text is to it. It cannot tell whether a patch is correct or write code.
+- Measured on one 6 GB laptop GPU with random weights; training quality of the bfloat16 stochastic-rounding path
+  has only been compared on a small CPU model so far. Runs on a cloud T4 with real Qwen2.5 weights are queued.
+- `direct-stream` streams `nn.Linear`, `nn.Embedding` and GPT-2 `Conv1D` weights; any other parameter is updated
+  in the backward pass from its gradient. A weight read outside its module raises an error instead of training
+  wrongly. Reentrant checkpointing and autocast are refused (use bfloat16 weights).
+- Streamed Adafactor has no momentum; a tied input/output embedding needs one weight-sized buffer.
+- Shared prompts need right-padded completions (mask padded log-probs in the loss) and no sliding-window layers.
+  Prefix trees use a dense node mask and are meant for batches up to a few thousand tokens.
+- Repeated-input methods only help when inputs repeat. On ordinary text they cost a little.
 
 ## Prior art
 
-- Direct and in-backward updates, shared prefixes and row grouping are known techniques; Torch7 already applied the direct update to shared weights, so the tied embedding/head handling is not new either.
-- [LOMO](https://github.com/OpenLMLab/LOMO): updates parameters during the backward pass to save memory.
-- [Optimi](https://github.com/warner-benjamin/optimi): optimizers with gradient release.
-- [PyTorch tutorial](https://docs.pytorch.org/tutorials/intermediate/optimizer_step_in_backward_tutorial.html): optimizer step in backward.
-- Torch7 `accUpdateGradParameters`: the same direct update without a dense gradient, shared weights included.
-- FORGE (arXiv 2606.22932): fused updates in GPU tiles; excludes the tied weight.
-- Tree Training (arXiv 2511.00413): reuses shared prefixes in training.
-- [PrefixFlow](https://arxiv.org/abs/2606.01143) (arXiv 2606.01143): computes a shared prefix once, using cached keys and values with one delayed backward pass.
-- Prefix Grouper (2025): shared-prefix training.
+Each part has close relatives; what this package adds is that they run together, exactly, on any decoder.
+
+- Shared prompts in RL training: TRL AsyncGRPO tree packing, Unsloth, verl and [Prefix Grouper](https://arxiv.org/abs/2506.05433)
+  already ship it; Tree Training (arXiv 2511.00413) and PrefixFlow (arXiv 2606.01143) report larger speedups.
+- Updates in the backward pass: [LOMO / AdaLomo](https://github.com/OpenLMLab/LOMO), [Optimi](https://github.com/warner-benjamin/optimi),
+  the [PyTorch tutorial](https://docs.pytorch.org/tutorials/intermediate/optimizer_step_in_backward_tutorial.html);
+  they form each layer's dense gradient, which `direct-stream` does not. Torch7's `accUpdateGradParameters`
+  applied the same direct update; GRASS (arXiv 2406.17660) and FORGE (arXiv 2606.22932) also avoid dense gradients.
+- An exact Adafactor update applied from layer factors without the dense gradient was not found published
+  (search of 2026-12-22; absence is not proof).
 
 ## More
 
-[Applications](docs/APPLICATIONS.md) · [Training guide](docs/TRAINING.md) · [GPT-2](docs/GPT2.md) · [PyTorch and CUDA](docs/PYTORCH.md) · [CPU measurements](benchmarks/README.md) · [VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md)
+[Training guide](docs/TRAINING.md) · [PyTorch and CUDA](docs/PYTORCH.md) · [GPT-2 notes](docs/GPT2.md) ·
+[Byte-model applications](docs/APPLICATIONS.md) · [VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md)
 
-Tests: `python -m pytest -q tests`.
+Tests: `python -m unittest discover -s tests` (CPU; the CUDA tests run when a GPU is present).
 
-## Origin and terms
+## Origin and license
 
-Adapted from Sofia Budman's [MLCodec DSC research](https://github.com/sofffik/mlcodec/tree/3224b0b5be27c4b7014838432a7b7e7d6deb6322). This extraction focuses on local prediction reuse and training. Other DSC research directions remain separate.
+Adapted from Sofia Budman's [MLCodec DSC research](https://github.com/sofffik/mlcodec/tree/3224b0b5be27c4b7014838432a7b7e7d6deb6322).
+The package also contains the original small NumPy byte model that rescores only the text an edit changed.
 
-Copyright © 2026 Sofia Budman. See [LICENSE.md](LICENSE.md) for PolyForm Noncommercial 1.0.0 and [COMMERCIAL.md](COMMERCIAL.md) for the author's commercial licensing notice.
+Copyright © 2026 Sofia Budman. Licensed under the [Apache License 2.0](LICENSE). Releases up to 0.9.0 were published
+under the PolyForm Noncommercial License 1.0.0.

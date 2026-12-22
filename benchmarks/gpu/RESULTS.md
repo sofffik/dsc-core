@@ -85,6 +85,28 @@ Never worse than LOMO in these runs. The large saving at short length comes from
 gradient (LOMO builds each one, and the tied 50257 x d one lives through the whole backward); at long length the
 activations dominate and the gain is the head/embedding gradient only. Speed not yet measured (T4 job A).
 
+### GRPO-shaped step: shared prompt x memory-light updates ([raw](results/laptop-rtx4050-grpo.jsonl))
+
+One prompt of 2,048 tokens, 8 completions of 256 tokens, loss -(advantage x log-prob); Qwen2.5 shapes with random
+weights, bfloat16, non-reentrant checkpointing, vocabulary scores in 128 MB chunks. `separate` = 8 sequences of
+2,304 tokens; `shared` = `dsc_core.shared_prefix.group_logprobs` (4,096 positions). Predictions 44-48.
+
+| Qwen2.5 shape, optimizer | separate | shared |
+| --- | --- | --- |
+| 0.5B, `torch` AdamW (fused) | OOM | 4.10 GB / 1.48 s |
+| 0.5B, AdaLomo | OOM | 2.47 GB / 1.88 s |
+| 0.5B, LOMO | OOM | 1.96 GB / 1.41 s |
+| 0.5B, `direct-stream` SGD | OOM | **1.76 GB** / 1.74 s |
+| 0.5B, streamed Adafactor | OOM | 1.79 GB / 2.39 s |
+| 1.5B, `direct-stream` SGD | | **4.07 GB** / 4.23 s |
+| 1.5B, streamed Adafactor | | 4.36 GB / 12.18 s |
+
+- Prediction 44 missed: separate + `direct-stream` was expected at ~2.7 GB and ran out of memory. The estimate
+  counted only the checkpointed layer inputs of 18,432 tokens, not the recomputed layer's attention and MLP
+  activations at that token count.
+- Prediction 45 held: the combination is the lowest row, 2.3x below AdamW with the same shared prompt.
+- Streamed Adafactor costs 2.9x the SGD step at 1.5B (three passes over every gradient product).
+
 ### bfloat16 weights without an fp32 copy ([raw](results/laptop-rtx4050-memory-bf16.jsonl))
 
 `direct-stream` keeps bfloat16 weights and rounds every update stochastically (unbiased; own random generator,

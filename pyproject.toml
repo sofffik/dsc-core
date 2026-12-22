@@ -4,17 +4,31 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dsc-core"
-version = "0.9.0"
-description = "Reuse local predictions and share repeated training prefixes on CPU GPT-2"
+version = "0.10.0"
+description = "Full fine-tuning and RL for any Hugging Face LM in little GPU memory: shared prompts, gradient-free streamed SGD and Adafactor, exact"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]
-license = "PolyForm-Noncommercial-1.0.0"
-license-files = ["LICENSE.md", "COMMERCIAL.md"]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Sofia Budman" }]
+keywords = ["llm", "fine-tuning", "grpo", "reinforcement-learning", "memory-efficient-training", "pytorch",
+            "transformers", "prefix-sharing", "adafactor", "lomo"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 
 [project.optional-dependencies]
 torch = ["torch>=2.2"]
-gpt2 = ["torch>=2.6", "transformers==4.57.6", "safetensors>=0.4.3"]
+hf = ["torch>=2.6", "transformers==4.57.6", "safetensors>=0.4.3"]
+gpt2 = ["torch>=2.6", "transformers==4.57.6", "safetensors>=0.4.3"]  # former name of "hf"
+
+[project.urls]
+Homepage = "https://github.com/sofffik/dsc-core"
+Results = "https://github.com/sofffik/dsc-core/blob/main/benchmarks/gpu/RESULTS.md"
 
 [project.scripts]
 dsc-core = "dsc_core.cli:main"

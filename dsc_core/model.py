@@ -1,6 +1,6 @@
 """A local next-byte predictor with one attention head and learned relative biases.
 
-Adapted from Sofia Budman's MLCodec trained DSC example. See LICENSE.md.
+Adapted from Sofia Budman's MLCodec trained DSC example. See LICENSE.
 """
 import numpy as np
 

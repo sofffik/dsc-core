@@ -1,6 +1,6 @@
 """Incremental next-byte scoring for one frozen local-attention model.
 
-Adapted from Sofia Budman's MLCodec attention examples. See LICENSE.md.
+Adapted from Sofia Budman's MLCodec attention examples. See LICENSE.
 """
 
 from dataclasses import dataclass

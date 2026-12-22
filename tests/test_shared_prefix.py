@@ -112,6 +112,25 @@ class SharedPrefixTest(unittest.TestCase):
         for p, q in zip(a.parameters(), b.parameters()):
             torch.testing.assert_close(q, p, rtol=0, atol=1e-12)
 
+    def test_prefix_tree_loss_any_model(self):
+        from dsc_core.causal import causal_loss_stats
+        for model in (llama(), qwen()):
+            V = model.config.vocab_size
+            g = torch.Generator().manual_seed(5)
+            stem = torch.randint(0, V, (12,), generator=g)
+            rows = torch.stack([torch.cat([stem[:12 - k % 3 * 4], torch.randint(0, V, (k % 3 * 4 + 6,),
+                                                                              generator=g)]) for k in range(6)])
+            a, b = copy.deepcopy(model), copy.deepcopy(model)
+            logits = a(rows[:, :-1]).logits
+            ref = torch.nn.functional.cross_entropy(logits.flatten(0, 1), rows[:, 1:].flatten())
+            got, encoded, positions = causal_loss_stats(b, rows, "prefix")
+            self.assertLess(positions, rows[:, :-1].numel())
+            torch.testing.assert_close(got, ref, rtol=0, atol=1e-12)
+            ref.backward()
+            got.backward()
+            for p, q in zip(a.parameters(), b.parameters()):
+                torch.testing.assert_close(q.grad, p.grad, rtol=0, atol=1e-12)
+
 
 if __name__ == "__main__":
     unittest.main()

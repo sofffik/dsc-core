@@ -46,7 +46,7 @@ class PrefixTests(unittest.TestCase):
                 def record(module, args, kwargs):
                     shapes.append(tuple(kwargs["input_ids"].shape))
 
-                hook = model.register_forward_pre_hook(record, with_kwargs=True)
+                hook = model.base_model.register_forward_pre_hook(record, with_kwargs=True)
                 self.addCleanup(hook.remove)
                 loss, rows, positions = causal_loss_stats(model, batch, "prefix")
                 # Each row contributes 5, 0, 2, 5 and 3 new nodes respectively.
@@ -130,7 +130,7 @@ class PrefixTests(unittest.TestCase):
                     self.assertIsNone(p.grad)
 
     def test_reject_unsupported_model_and_training_mode(self):
-        for model in (torch.nn.Linear(2, 2).eval(), self.model().train(),
-                      self.model().half(), self.model(limit=4)):
+        # half precision is supported since the tree path became model-generic
+        for model in (torch.nn.Linear(2, 2).eval(), self.model().train(), self.model(limit=4)):
             with self.assertRaises(ValueError):
                 causal_loss(model, torch.tensor(self.rows), "prefix")
