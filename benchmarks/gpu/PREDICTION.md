@@ -146,3 +146,19 @@ backward, one dense gradient at a time), dsc_stream_adafactor; fp32 and bf16; GP
     than AdaLomo at 2 x 1024.
 43. Decision: if 40 holds, the method is "adaptive update in SGD memory"; the saving over AdaLomo is mainly the
     head of an UNTIED model (vocabulary x width), which the cloud job measures on a model without tied weights.
+
+## Job I: GRPO-shaped step, shared prompt x memory-light updates (laptop RTX 4050 6 GB, written 2026-12-22 16:00)
+
+One prompt of 2,048 tokens, 8 completions of 256, Qwen2.5-0.5B and 1.5B configurations (random weights, bf16,
+checkpointing). `separate` = 8 sequences of 2,304 tokens (18,432 tokens through every layer); `shared` = 4,096.
+Shared log-probs and gradients equal separate ones in fp64 tests.
+
+44. 0.5B: separate + torch AdamW ~5.5 GB (likely OOM at 6 GB); shared + AdamW ~4.5 GB; separate + stream ~2.7 GB;
+    shared + stream ~1.5 GB; shared + stream Adafactor ~1.6 GB; AdaLomo ~0.3 GB above stream in both layouts
+    (its dense embedding-size gradient, 272 MB in bf16).
+45. The two savings multiply only partly: shared cuts activations ~4.5x, stream cuts gradients/states; the
+    combination is the lowest of all rows by >= 1 GB against either alone.
+46. Step time: shared 2-3x faster than separate with the same optimizer (4.5x fewer tokens through projections;
+    attention to the prompt is the same work).
+47. 1.5B (3.1 GB of bf16 weights): only shared + stream / stream Adafactor / LOMO fit in 6 GB.
+48. Decision: if 45 holds, the combined path is the package's main use; the next bar is Unsloth GRPO on Colab T4.
