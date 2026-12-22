@@ -107,14 +107,13 @@ class Adafactor:
             st, beta = self._begin(w)
         rows_n, cols_n = w.shape
         acc = torch.float64 if w.dtype == torch.float64 else torch.float32
+        step = max(1, _BLOCK // cols_n)
+        spans = [(r0, min(rows_n, r0 + step)) for r0 in range(0, rows_n, step)]
         if rows_n * cols_n * torch.finfo(acc).bits // 8 <= self.cache_bytes:
-            whole = block(0, rows_n)  # built once, reused by the three passes, updated in place by the last
-            block = lambda r0, r1, reuse=False: whole if reuse else whole.clone()  # noqa: E731
-            spans = [(0, rows_n)]
+            whole = block(0, rows_n)  # built once; the passes read row blocks of it, the last one in place
+            block = lambda r0, r1, reuse=False: whole[r0:r1] if reuse else whole[r0:r1].clone()  # noqa: E731
         else:
-            step = max(1, _BLOCK // cols_n)
-            spans = [(r0, min(rows_n, r0 + step)) for r0 in range(0, rows_n, step)]
-            rebuild = block
+            rebuild = block  # rebuilt from the held factors in each pass
             block = lambda r0, r1, reuse=False: rebuild(r0, r1)  # noqa: E731
         row_sq = torch.empty(rows_n, dtype=acc, device=w.device)
         col_sq = torch.zeros(cols_n, dtype=acc, device=w.device)

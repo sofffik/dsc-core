@@ -12,3 +12,15 @@
 {"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121"}
 {"size": "1.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_bf16", "weights_bytes": 3088346624, "step_s": 4.228316500084475, "peak_bytes": 4373865984, "loss": -2.913074493408203}
 {"size": "1.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_adafactor_bf16", "weights_bytes": 3105385984, "step_s": 12.178784199990332, "peak_bytes": 4679587328, "loss": -2.91306734085083}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_adafactor_bf16", "weights_bytes": 996321792, "step_s": 2.1411962000420317, "peak_bytes": 1941116928, "loss": -2.8918142318725586, "variant": "job J: whole gradient cached, whole-matrix passes"}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "1.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_adafactor_bf16", "weights_bytes": 3088346624, "step_s": 5.118726100074127, "peak_bytes": 4921603584, "loss": -2.913083076477051, "variant": "job J: whole gradient cached, whole-matrix passes"}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "1.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "lomo_bf16", "weights_bytes": 3088346624, "step_s": 22.090031899977475, "peak_bytes": 4972409856, "loss": -2.913111448287964, "variant": "job J"}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "1.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "adalomo_bf16", "weights_bytes": 3088346624, "step_s": 4.927636399981566, "peak_bytes": 5912328704, "loss": -2.9135968685150146, "variant": "job J"}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_adafactor_bf16", "weights_bytes": 996321792, "step_s": 2.1765138999326155, "peak_bytes": 1921413120, "loss": -2.8918590545654297, "variant": "job K: whole gradient cached, row-block passes (current code)"}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "1.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_adafactor_bf16", "weights_bytes": 3088346624, "step_s": 4.7581663999008015, "peak_bytes": 4728556544, "loss": -2.913358211517334, "variant": "job K: whole gradient cached, row-block passes (current code)"}

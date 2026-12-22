@@ -19,6 +19,7 @@ from gpt_data import corpus, token_batches
 from dsc_core.batching import plan_batches
 from dsc_core.causal import causal_loss
 from dsc_core.gpt_checkpoint import FILES, MODEL, REVISION, checkpoint
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 
 TOLERANCE = 1e-3
 
@@ -132,7 +133,7 @@ def benchmark(args):
         return tokenizer.encode(text, add_special_tokens=False, verbose=False)
 
     inputs = corpus()
-    valid_text = (ROOT / "dsc_core/weights.py").read_text(encoding="utf-8")
+    valid_text = (CORPUS / "dsc_core/weights.py").read_text(encoding="utf-8")
     validation = "dsc_core/weights.py"
     if args.snapshots or args.repo:
         history = read_history(args.repo, args.snapshots)

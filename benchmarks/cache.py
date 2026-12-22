@@ -23,6 +23,7 @@ MODES = ("disabled", "cold", "warm")
 # On Linux VmHWM excludes any high-water mark inherited before exec.
 CHILD = """
 import runpy, sys
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 try:
     runpy.run_module("dsc_core", run_name="__main__", alter_sys=True)
 finally:
@@ -56,7 +57,7 @@ def fixture(repo):
     git("init", "-q", "--template=")
     for revision in ("original", "edited"):
         for name in ("training.py", "finetune.py"):
-            data = (ROOT / "dsc_core" / name).read_text(encoding="utf-8")
+            data = (CORPUS / "dsc_core" / name).read_text(encoding="utf-8")
             if revision == "edited":
                 data = data.replace("\n\n", "\n\n# Example edit.\n", 1)
             (repo / name).write_bytes(data.encode("utf-8"))
@@ -131,7 +132,7 @@ def benchmark(tmp, repo, base, head, repeats, prior=None):
     from dsc_core import save_model, train
 
     model = tmp / "model.npz"
-    source = (ROOT / "dsc_core/model.py").read_bytes()
+    source = (CORPUS / "dsc_core/model.py").read_bytes()
     save_model(model, train([source], steps=50, seed=42, method="baseline"))
     command = [sys.executable, "-c", CHILD, "review", "--model", model, "--repo", repo,
                "--base", base, "--head", head]

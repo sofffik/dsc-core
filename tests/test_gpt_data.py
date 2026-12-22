@@ -7,7 +7,7 @@ from unittest.mock import patch
 import numpy as np
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "benchmarks"), *sys.path]):
-    from gpt_data import REVISION_SOURCE, ROOT, SOURCES, corpus, token_batches
+    from gpt_data import CORPUS, REVISION_SOURCE, SOURCES, corpus, token_batches
 
 
 class GPTDataTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class GPTDataTests(unittest.TestCase):
         self.assertEqual(data, corpus())
         self.assertEqual(list(data), ["varied", "revisions"])
         self.assertEqual(len(set(data["varied"])), 4)
-        self.assertEqual(data["varied"], [(ROOT / p).read_text(encoding="utf-8") for p in SOURCES])
+        self.assertEqual(data["varied"], [(CORPUS / p).read_text(encoding="utf-8") for p in SOURCES])
         self.assertFalse(any("\r" in text for text in data["varied"]))
         base = data["varied"][SOURCES.index(REVISION_SOURCE)]
         self.assertEqual(len(set(data["revisions"])), 4)

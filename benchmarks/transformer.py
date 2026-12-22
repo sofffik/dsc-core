@@ -13,6 +13,7 @@ import torch
 
 from edits import ROOT, read_history
 from dsc_core.torch_backend import ByteTransformer, TorchScorer, fit, device_for
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 
 
 def peak_bytes():
@@ -35,9 +36,9 @@ def workload(args):
         history = read_history(args.repo, args.snapshots)
         return "pinned C revisions", history["src_c/fdl4.c"][:4], history["src_c/fdli.c"][0][:528]
     # A standalone demonstration. Equal-length versions have deliberate repeats.
-    text = (ROOT / "dsc_core/model.py").read_text(encoding="utf-8").encode()
+    text = (CORPUS / "dsc_core/model.py").read_text(encoding="utf-8").encode()
     files = [text.replace(b"256", str(n).encode()) for n in range(256, 260)]
-    valid = (ROOT / "dsc_core/scoring.py").read_text(encoding="utf-8").encode()[:528]
+    valid = (CORPUS / "dsc_core/scoring.py").read_text(encoding="utf-8").encode()[:528]
     return "constructed Python variants", files, valid
 
 

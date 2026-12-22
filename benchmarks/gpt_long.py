@@ -10,6 +10,7 @@ import random
 import subprocess
 import sys
 from time import perf_counter
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 
 ROOT = Path(__file__).resolve().parents[1]
 MODES = ("torch", "auto", "in-backward", "adamw")
@@ -38,8 +39,8 @@ def data(folder, steps):
     # Exclude even unaligned training windows. The second call also excludes
     # all selected validation inputs from the independent final test.
     excluded = {tuple(ids[i:i+16]) for ids in files for i in range(len(ids) - 15)}
-    valid, vo = heldout(encode((ROOT / VALID).read_text(encoding="utf-8")), excluded, rows=32)
-    test, to = heldout(encode((ROOT / TEST).read_text(encoding="utf-8")), excluded, rows=32)
+    valid, vo = heldout(encode((CORPUS / VALID).read_text(encoding="utf-8")), excluded, rows=32)
+    test, to = heldout(encode((CORPUS / TEST).read_text(encoding="utf-8")), excluded, rows=32)
     digest = hashlib.sha256()
     for tensor in (train, valid, test):
         digest.update(tensor.numpy().astype("<i8", copy=False).tobytes())

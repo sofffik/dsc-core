@@ -2,6 +2,8 @@
 import argparse
 import numpy as np
 from edits import ROOT, WINDOW, pairs, read_history
+from pathlib import Path
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 
 
 def main():
@@ -12,7 +14,7 @@ def main():
     args = parser.parse_args()
     counts = np.zeros((256, 256), dtype=np.int64)
     for name in ("model.py", "scoring.py", "training.py", "review.py"):
-        raw = (ROOT / "dsc_core" / name).read_text(encoding="utf-8").encode("utf-8")
+        raw = (CORPUS / "dsc_core" / name).read_text(encoding="utf-8").encode("utf-8")
         x = np.frombuffer(raw, np.uint8)
         np.add.at(counts, (x[:-1], x[1:]), 1)
     predictions = counts.argmax(axis=1)

@@ -91,3 +91,21 @@ The default 64 MiB storage budget applies to the entry files, excluding temporar
 4. For [training](TRAINING.md), separately measure ordinary random samples, repeated contexts in the same batch and repeated passes over a frozen encoder. They save different work.
 
 The local matcher checks a bounded set of candidate positions. It can miss reusable passages, which increases work. Reusing full-attention outputs, dropout states, absolute positions or results across weight changes requires a different correctness argument.
+
+## Ideas not yet tested
+
+The byte model needs only NumPy, runs on a CPU in little memory, and after an edit recomputes only the scores
+the edit can change, including text that moved. These uses follow from that. None has been measured yet; each
+line names the existing tools it would have to beat and the test that would decide it.
+
+| Idea | Why the byte model might fit | Bar to beat | Deciding test |
+| --- | --- | --- | --- |
+| Secret and leak scanning in an editor or pre-commit hook | A key, token or password is a run of bytes the model finds very surprising inside otherwise predictable code; only edited text is rescored | `detect-secrets` (entropy plugins), `gitleaks`, `trufflehog` rules | SecretBench: recall at equal false positives, time per MB ([issue #1](https://github.com/sofffik/dsc-core/issues/1)) |
+| Novelty and near-duplicate filtering for scraped data | The share of reused scores says how much of a document repeats known text, even when passages moved | MinHash/LSH, exact substring deduplication with suffix arrays | Precision/recall of duplicate pairs on a web crawl sample, documents per second |
+| Anomalies in logs and sensor telemetry on small devices | Logs repeat templates; a rare byte sequence stands out by its loss; NumPy fits a router or single-board computer | Drain template parsing, DeepLog / LogBERT | Labelled log benchmarks (e.g. HDFS, BGL from Loghub): F1 and CPU time per line |
+| How text was written (typing and pasting patterns) | The edit stream itself (small fixes vs. large pastes) can be scored incrementally | Keystroke-dynamics and AI-text detectors | A labelled set of recorded writing sessions, collected with the writers' consent |
+| Private personalisation on the user's device | The CPU fine-tuning path already runs under a RAM limit | On-device LoRA fine-tuning | Next-token accuracy on held-out personal text after nightly updates, energy per night |
+| Other byte sequences: DNA and proteins, MIDI, packet captures | The model reads raw bytes, so repeated motifs with shifts are handled like moved text | Domain models (k-mer models, sequence aligners) | Reuse share and loss against a domain baseline on one public dataset per type |
+
+The most promising first test is secret scanning: the data is public, the bar is clear and the run needs only a
+CPU.

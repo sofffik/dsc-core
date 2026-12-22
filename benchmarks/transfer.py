@@ -8,6 +8,7 @@ import torch
 
 from edits import ROOT, WINDOW, read_history
 from dsc_core.torch_backend import TorchScorer, load_transformer, device_for
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 
 
 if __name__ == "__main__":
@@ -22,7 +23,7 @@ if __name__ == "__main__":
     model = load_transformer(args.model, device_for(args.device))
     counts = np.zeros((256, 256), np.int64)
     for name in ("model.py", "scoring.py", "review.py", "training.py"):
-        ids = np.frombuffer((ROOT / "dsc_core" / name).read_bytes(), np.uint8)
+        ids = np.frombuffer((CORPUS / "dsc_core" / name).read_bytes(), np.uint8)
         np.add.at(counts, (ids[:-1], ids[1:]), 1)
     filename = "src_c/fdli.c"
     data = read_history(args.repo, args.snapshots)[filename][0]

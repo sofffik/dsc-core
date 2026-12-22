@@ -21,7 +21,7 @@
 <text x="856" y="290.5" font-size="14" font-weight="400" text-anchor="end" font-variant-numeric="tabular-nums" fill="#f0f6fc" opacity="0">1.96 GB<animate attributeName="opacity" values="0;1" dur="0.35s" begin="2.44s" fill="freeze"/></text>
 <text x="24" y="326.5" font-size="14" font-weight="600" fill="#f0f6fc">Streamed Adafactor<tspan fill="#9198a1" font-weight="400" font-size="12" dx="6">DSC</tspan></text>
 <rect x="232" y="316.0" width="480" height="12" rx="6.0" fill="#21262d"/>
-<rect x="232" y="316.0" width="0" height="12" rx="6.0" fill="#338ced"><animate attributeName="width" values="0;143.1" dur="0.9s" begin="1.86s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/></rect>
+<rect x="232" y="316.0" width="0" height="12" rx="6.0" fill="#338ced"><animate attributeName="width" values="0;143.2" dur="0.9s" begin="1.86s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/></rect>
 <text x="856" y="326.5" font-size="14" font-weight="600" text-anchor="end" font-variant-numeric="tabular-nums" fill="#f0f6fc" opacity="0">1.79 GB<animate attributeName="opacity" values="0;1" dur="0.35s" begin="2.56s" fill="freeze"/></text>
 <text x="24" y="362.5" font-size="14" font-weight="600" fill="#f0f6fc">direct-stream SGD<tspan fill="#9198a1" font-weight="400" font-size="12" dx="6">DSC</tspan></text>
 <rect x="232" y="352.0" width="480" height="12" rx="6.0" fill="#21262d"/>

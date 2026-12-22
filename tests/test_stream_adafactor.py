@@ -11,7 +11,7 @@ except ImportError:  # pragma: no cover
     GPT2LMHeadModel = None
 
 from dsc_core.stream import Adafactor, stream_step
-from tests.test_direct_stream import chunked_loss, plain_loss
+from test_direct_stream import chunked_loss, plain_loss
 
 
 def causal(model, tokens):

@@ -33,16 +33,19 @@ RTX 4050 Laptop (6 GB). Peak memory and time per step ([raw data](benchmarks/gpu
 | AdaLomo | out of memory | 2.47 GB, 1.88 s |
 | LOMO | out of memory | 1.96 GB, 1.41 s |
 | **`direct-stream` SGD** | out of memory | **1.76 GB**, 1.74 s |
-| **streamed Adafactor** | out of memory | **1.79 GB**, 2.39 s |
+| **streamed Adafactor** | out of memory | **1.79 GB**, 2.18 s |
 
-The Qwen2.5-1.5B shape (3.1 GB of weights) also trains on the same card with the shared prompt: 4.07 GB with
-`direct-stream` SGD (4.2 s per step), 4.36 GB with streamed Adafactor (12.2 s per step: its three passes over each
-gradient product make it about 3x slower than SGD at this size).
+The Qwen2.5-1.5B shape (3.1 GB of weights) also trains on the same card with the shared prompt:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.svg">
-  <img src="docs/how-it-works-light.svg" width="880" alt="How one GRPO step fits: the usual trainer copies the prompt into 8 sequences and keeps every weight gradient until the optimizer step, and runs out of a 6 GB card; DSC Core runs the prompt once with 8 completions attached and updates each layer as soon as its gradient exists, 1.76 GB">
-</picture>
+| Qwen2.5-1.5B, shared prompt | Peak memory | Step |
+| --- | --- | --- |
+| **`direct-stream` SGD** | **4.07 GB** | 4.23 s |
+| **streamed Adafactor** | 4.40 GB | 4.76 s |
+| LOMO | 4.63 GB | 22.1 s (likely spilling near the card limit; not investigated) |
+| AdaLomo | 5.51 GB | 4.93 s |
+
+Streamed Adafactor first took 12.2 s here: it rebuilt each layer's gradient for each of its three passes. It now
+builds a gradient of up to 256 MiB once (every projection of a 7B-class model fits), for 0.04 GB more memory.
 
 ## Install
 
@@ -55,6 +58,13 @@ pip install "dsc-core[hf] @ git+https://github.com/sofffik/dsc-core"
 From a checkout: `pip install .` (NumPy only), `pip install ".[torch]"` or `pip install ".[hf]"`.
 
 ## Example: one GRPO-style update
+
+What one step of the code below does, stage by stage:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/grpo-example-dark.svg">
+  <img src="docs/grpo-example-light.svg" width="880" alt="One GRPO step, stage by stage: rollout of 8 completions, forward, backward and peak memory. The usual trainer copies the prompt 8 times, keeps every gradient until one optimizer step and runs out of a 6 GB card with every optimizer tested; DSC Core runs the prompt once and updates each layer the moment its gradient exists, peaking at 1.76 GB; with the same shared prompt AdamW needs 4.10 GB, AdaLomo 2.47 GB, LOMO 1.96 GB">
+</picture>
 
 A tiny random Qwen2, no download ([examples/grpo_quickstart.py](examples/grpo_quickstart.py)); replace the model
 with `AutoModelForCausalLM.from_pretrained(...)` for a real one.
@@ -99,7 +109,8 @@ Full tables, the older GPT-2 CPU and T4 results and every raw run: [benchmarks/g
 - `direct-stream` streams `nn.Linear`, `nn.Embedding` and GPT-2 `Conv1D` weights; any other parameter is updated
   in the backward pass from its gradient. A weight read outside its module raises an error instead of training
   wrongly. Reentrant checkpointing and autocast are refused (use bfloat16 weights).
-- Streamed Adafactor has no momentum; a tied input/output embedding needs one weight-sized buffer.
+- Streamed Adafactor has no momentum; a tied input/output embedding needs one weight-sized buffer, and one
+  layer gradient of up to 256 MiB exists at a time (`Adafactor(cache_bytes=0)` removes it at a 3x compute cost).
 - Shared prompts need right-padded completions (mask padded log-probs in the loss) and no sliding-window layers.
   Prefix trees use a dense node mask and are meant for batches up to a few thousand tokens.
 - Repeated-input methods only help when inputs repeat. On ordinary text they cost a little.

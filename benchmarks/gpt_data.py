@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import numpy as np
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +17,7 @@ def corpus() -> dict[str, list[str]]:
     UTF-8 text mode normalizes checkout line endings. The revisions change
     only the default seed literal and are constructed, not Git snapshots.
     """
-    sources = {name: (ROOT / name).read_text(encoding="utf-8") for name in SOURCES}
+    sources = {name: (CORPUS / name).read_text(encoding="utf-8") for name in SOURCES}
     base = sources[REVISION_SOURCE]
     if base.count("seed=42") != 1:
         raise ValueError(f"expected one seed=42 in {REVISION_SOURCE}")

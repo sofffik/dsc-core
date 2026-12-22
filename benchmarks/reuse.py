@@ -24,6 +24,8 @@ else:
 from dsc_core.model import WINDOW
 from dsc_core.scoring import Scorer
 from dsc_core.training import train
+from pathlib import Path
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 
 
 METHODS = ("full", "prefix", "ends", "local", "auto")
@@ -115,7 +117,7 @@ def main():
     args = parser.parse_args()
     history = read_history(args.repo, args.snapshots)
     # Keep the training data independent of the measured scoring implementation.
-    text = (ROOT / "dsc_core" / "model.py").read_text(encoding="utf-8")
+    text = (CORPUS / "dsc_core" / "model.py").read_text(encoding="utf-8")
     params = train([text.encode("utf-8")], steps=200, batch_size=256, seed=42,
                    method="baseline", sampling="random")
     benchmark(pairs(history), params, sys.stdout)

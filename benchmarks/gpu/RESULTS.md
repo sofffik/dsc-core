@@ -105,7 +105,24 @@ weights, bfloat16, non-reentrant checkpointing, vocabulary scores in 128 MB chun
   counted only the checkpointed layer inputs of 18,432 tokens, not the recomputed layer's attention and MLP
   activations at that token count.
 - Prediction 45 held: the combination is the lowest row, 2.3x below AdamW with the same shared prompt.
-- Streamed Adafactor costs 2.9x the SGD step at 1.5B (three passes over every gradient product).
+- Streamed Adafactor cost 2.9x the SGD step at 1.5B (three passes, each rebuilding every gradient product).
+
+### Streamed Adafactor builds each gradient once; 1.5B LOMO and AdaLomo (jobs J and K, predictions 49-52)
+
+| Qwen2.5 shape, shared prompt | before | gradient built once (J) | ... and passes in row blocks (K, current) |
+| --- | --- | --- | --- |
+| 0.5B, streamed Adafactor | 1.79 GB / 2.39 s | 1.81 GB / 2.14 s | 1.79 GB / 2.18 s |
+| 1.5B, streamed Adafactor | 4.36 GB / 12.18 s | 4.58 GB / 5.12 s | **4.40 GB / 4.76 s** |
+| 1.5B, LOMO | | 4.63 GB / 22.09 s | |
+| 1.5B, AdaLomo | | 5.51 GB / 4.93 s | |
+
+- Prediction 49 held for time (5-6.5 s predicted; 4.76 s after K, 1.12x the SGD step) and missed for memory in J
+  (+0.22 GB, predicted at most +0.1): the whole-matrix passes made two extra gradient-sized temporaries. K reads
+  the kept gradient in row blocks: +0.04 GB.
+- Prediction 50 missed slightly: 2.18 s against 1.8-2.1 s; memory held.
+- Prediction 51 missed: LOMO 4.63 GB (predicted ~4.3), AdaLomo 5.51 GB (predicted ~4.6). LOMO's 22 s step is out
+  of line with its 0.5B time and is probably the Windows driver spilling into system memory near the card limit;
+  not investigated.
 
 ### bfloat16 weights without an fp32 copy ([raw](results/laptop-rtx4050-memory-bf16.jsonl))
 

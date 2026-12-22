@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 from dsc_core.model import WINDOW
 from dsc_core.scoring import Scorer
 from dsc_core.training import train
+CORPUS = Path(__file__).resolve().parent / "corpus"  # the 0.9.0 sources, frozen as benchmark text
 
 MANIFEST = json.loads(Path(__file__).with_name("history.json").read_text(encoding="utf-8"))
 METHODS = ("full", "prefix", "local")
@@ -123,7 +124,7 @@ def main():
     args = parser.parse_args()
     history = read_history(args.repo, args.snapshots)
     # Train on separate source paths. Normalise line endings across checkouts.
-    corpus = [(ROOT / "dsc_core" / name).read_text(encoding="utf-8").encode("utf-8")
+    corpus = [(CORPUS / "dsc_core" / name).read_text(encoding="utf-8").encode("utf-8")
               for name in ("model.py", "scoring.py", "training.py", "review.py")]
     start = perf_counter()
     params = train(corpus, steps=1200, batch_size=256, seed=42, method="baseline", sampling="random")
