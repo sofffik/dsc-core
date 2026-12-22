@@ -390,6 +390,8 @@ def main():
     p.add_argument("--data-dir", default="/content/data")
     p.add_argument("--out", required=True)
     p.add_argument("--smoke", action="store_true", help="tiny random GPT-2 on local files")
+    p.add_argument("--full-config", action="store_true",
+                   help="with --smoke: full GPT-2 small shape, random weights, byte tokens")
     p.add_argument("--mirror", help="also append results, base64, to this log")
     global ARGS, MIRROR
     args = ARGS = p.parse_args()
@@ -397,7 +399,8 @@ def main():
     from transformers import GPT2Config, GPT2LMHeadModel
     if args.smoke:
         tok = Bytes()
-        cfg = GPT2Config(vocab_size=257, n_positions=512, n_embd=128, n_layer=2, n_head=4)
+        cfg = GPT2Config() if args.full_config else \
+            GPT2Config(vocab_size=257, n_positions=512, n_embd=128, n_layer=2, n_head=4)
         cfg._attn_implementation = "sdpa"
         base = GPT2LMHeadModel(cfg)
     else:
