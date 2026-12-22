@@ -176,3 +176,18 @@ instead of being rebuilt in row blocks for each pass. Exactness tests unchanged 
     233 M x 2 bytes). 1.5B separate is not run: every 0.5B separate row was already out of memory.
 52. Decision: if 49 holds, the Adafactor speed note in the README becomes "about 1.3x SGD"; if the step stays
     above 8 s, profile before any further change.
+
+## Job H: GRPO training curves, real Qwen2.5-0.5B-Instruct (Colab T4, fp32, written 2026-12-22 17:40)
+
+Task "What is a * b?" (a, b two-digit), reward 1 for the exact product; 4 prompts x 8 samples per step, 500
+steps, greedy accuracy on 300 held-out problems every 50 steps. Same log-probabilities, problems and seed in every
+run; only the update differs (benchmarks/gpu/grpo_curve.py).
+
+53. Start accuracy 10-40 % (the model often gets two-digit products wrong).
+54. AdamW 3e-6 gains >= 10 points in 500 steps.
+55. Streamed Adafactor 3e-6 (no momentum) ends within 5 points of AdamW 3e-6: its update is RMS-normalised like
+    Adam's, and with one update per batch momentum matters little.
+56. Streamed SGD: the best of 0.03 / 0.1 / 0.3 ends 5+ points below AdamW (no per-weight scaling); a learning rate
+    that is too high shows as collapse of the reward, not as a slow rise.
+57. Decision: if 55 holds, the README recommends streamed Adafactor for RL fine-tuning and shows the curve; if 56
+    holds, plain SGD is described as the memory floor, not the default.
