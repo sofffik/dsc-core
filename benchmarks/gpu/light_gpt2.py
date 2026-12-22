@@ -55,7 +55,12 @@ class Light:
 
     def _grab(s, n, x):
         if torch.is_grad_enabled() and s.j % s.k == 0:
-            s.a[n] = x.detach().reshape(-1, x.shape[-1])
+            # Reduce to the d x d input Gram at once: holding the inputs of every layer until the optimizer step
+            # cost ~1 GB of peak memory on GPT-2 small at 8 x 512 tokens.
+            t0 = time.perf_counter()
+            a = x.detach().reshape(-1, x.shape[-1])
+            s.a[n] = a.T @ a / a.shape[0]
+            s.stat_s += time.perf_counter() - t0
 
     @torch.no_grad()
     def step(s):
@@ -64,8 +69,7 @@ class Light:
         for n, m in s.layers.items():
             if j % s.k == 0:
                 t0 = time.perf_counter()
-                a = s.a.pop(n)
-                S = a.T @ a / a.shape[0]
+                S = s.a.pop(n)
                 decay = .95 ** s.k
                 s.C[n] = decay * s.C[n] + (1 - decay) * S if n in s.C else S
                 P = inv(s.C[n])
