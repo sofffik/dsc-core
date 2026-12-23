@@ -107,33 +107,45 @@ def main():
     log(dict(kind="data", conversations=len(convs), skipped_large=skipped, **info,
              threads=sum(map(len, convs)), tokens=sum(len(r) - 1 for c in convs for r in c)))
     fns = dict(padded=padded_loss, each=each_loss, tree=tree_loss_of)
-    stats = {m: dict(time=0.0, peak=0, positions=0) for m in a.methods}
-    worst = 0.0
+    stats = {m: dict(time=0.0, peak=0, positions=0, oom=0) for m in a.methods}
+    worst, counted = 0.0, 0
     for i, rows in enumerate(convs):
-        losses = {}
+        losses, runs = {}, {}
         for m in a.methods:
             model.zero_grad(set_to_none=True)
             torch.cuda.synchronize()
             torch.cuda.reset_peak_memory_stats()
             base = torch.cuda.memory_allocated()
             t0 = time.perf_counter()
-            loss, positions = fns[m](model, rows, dev)
-            if m != "each":
-                loss.backward()
-            torch.cuda.synchronize()
-            dt = time.perf_counter() - t0
+            try:
+                loss, positions = fns[m](model, rows, dev)
+                if m != "each":
+                    loss.backward()
+                torch.cuda.synchronize()
+            except torch.OutOfMemoryError:
+                loss = None
+                model.zero_grad(set_to_none=True)
+                torch.cuda.empty_cache()
+                stats[m]["oom"] += 1
+                continue
+            runs[m] = (time.perf_counter() - t0, torch.cuda.max_memory_allocated() - base, positions)
             losses[m] = float(loss)
-            if i >= 3:  # warm-up conversations are not counted
+            del loss
+        # Only conversations every method finished count, so all methods are compared on the same set.
+        if i >= 3 and len(runs) == len(a.methods):  # the first 3 are warm-up
+            counted += 1
+            for m, (dt, peak, positions) in runs.items():
                 s = stats[m]
                 s["time"] += dt
-                s["peak"] = max(s["peak"], torch.cuda.max_memory_allocated() - base)
+                s["peak"] = max(s["peak"], peak)
                 s["positions"] += positions
         if "tree" in losses and "padded" in losses:
             worst = max(worst, abs(losses["tree"] - losses["padded"]) / abs(losses["padded"]))
     model.zero_grad(set_to_none=True)
     for m, s in stats.items():
-        log(dict(kind="result", method=m, conversations=len(convs) - 3, seconds=round(s["time"], 2),
-                 peak_extra_bytes=s["peak"], positions=s["positions"], max_rel_loss_gap_tree_vs_padded=worst))
+        log(dict(kind="result", method=m, conversations=counted, seconds=round(s["time"], 2),
+                 peak_extra_bytes=s["peak"], positions=s["positions"], out_of_memory=s["oom"],
+                 max_rel_loss_gap_tree_vs_padded=worst))
     print("ALLDONE-PART", flush=True)
 
 
