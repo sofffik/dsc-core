@@ -127,7 +127,8 @@ _SR_BLOCK = 1 << 22  # elements rounded at a time: bounds the fp32 / random-bits
 
 def _round_into(dest, value, generator=None):
     """Write fp32 `value` into `dest`. bfloat16 rounds stochastically (unbiased: E[result] = value): add 16 random
-    low bits to the fp32 pattern and truncate. Other dtypes copy."""
+    low bits to the fp32 pattern and truncate. Other dtypes copy. generator None draws from the global RNG; the
+    package's callers always pass their own generator."""
     if dest.dtype != torch.bfloat16:
         dest.copy_(value)
         return

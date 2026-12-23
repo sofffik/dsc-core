@@ -99,6 +99,22 @@ class DirectStreamTest(unittest.TestCase):
         self.assertTrue(out.float().view(4000, 5)[:, :4].isnan().all())
         self.assertTrue(out.float().view(4000, 5)[:, 4].isinf().all())
 
+    def test_one_context_per_step_draws_new_rounding_noise(self):
+        # A constant update of 0.3 ulp, 50 steps, a new stream_step context each step: every element must move
+        # in some steps and not in others (with the same noise each step it moves every step or never).
+        from dsc_core.stream import stream_step
+        lin = torch.nn.Linear(4, 256, bias=False).to(torch.bfloat16)
+        torch.nn.init.constant_(lin.weight, 1.5)
+        x = torch.ones(1, 4, dtype=torch.bfloat16)
+        moved = torch.zeros_like(lin.weight, dtype=torch.int32)
+        for _ in range(50):
+            before = lin.weight.detach().clone()
+            with stream_step(lin, 1.0) as step:
+                step(lin(x).float().sum() * (0.3 * 2 ** -7))
+            moved += (lin.weight != before).int()
+        self.assertEqual(((moved == 0) | (moved == 50)).sum().item(), 0)
+        self.assertAlmostEqual(moved.float().mean().item() / 50, 0.3, delta=0.03)
+
     def test_bf16_tracks_fp64_sgd(self):
         # A learnable repeated pattern, 60 steps. bfloat16 weights without an fp32 copy, stochastic rounding:
         # the held-out loss must follow the fp64 SGD run (measured gap 0.003 of a 0.71 drop; round-to-nearest

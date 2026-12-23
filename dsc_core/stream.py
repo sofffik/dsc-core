@@ -18,6 +18,7 @@ F.linear(x, emb.weight)) produces a gradient for it, and that raises instead of 
 the step is not atomic: parameters whose backward had finished are already updated.
 """
 from contextlib import contextmanager
+import itertools
 import math
 
 import torch
@@ -62,6 +63,7 @@ def stream_groups(model):
 
 
 _BLOCK = 1 << 22  # elements of a transient gradient block (16 MB in fp32)
+_CONTEXTS = itertools.count()  # stream_step entries in this process (seeds stochastic rounding)
 
 
 class Adafactor:
@@ -237,9 +239,11 @@ def stream_step(model, lr, optimizer=None):
     rows = {k: [] for k in groups}       # embedding (ids, output gradient) waiting for the matrix calls
     state = dict(backward=False)
     handles = []
-    # Stochastic rounding draws from its own generator, so it does not shift dropout or data sampling.
+    # Stochastic rounding draws from its own generator, so it does not shift dropout or data sampling. Each
+    # context gets a new seed (a process-wide counter): one context per step must not reuse the same noise per
+    # element, or a steady sub-ulp update would move an element every step or never.
     rng = torch.Generator(device=params[0].device)
-    rng.manual_seed(0x5D5C)
+    rng.manual_seed(0x5D5C + 0x9E3779B97F4A7C15 * next(_CONTEXTS) % (1 << 62))
     alias = {k: w.detach() for k, (w, _) in groups.items()}  # shares storage and version counter
     # A non-linear rule needs the whole gradient of a tied weight before it can update it.
     tied = {k for k, (_, mods) in groups.items() if any(kd == "embedding" for _, kd in mods)
