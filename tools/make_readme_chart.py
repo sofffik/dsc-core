@@ -1,8 +1,9 @@
 """Write docs/grpo-memory-{light,dark}.svg, the animated README chart, from the measured GRPO run.
 
-python tools/make_readme_chart.py   (reads benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl)
+python tools/make_readme_chart.py   (reads benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl and
+                                     laptop-rtx4050-grpo-microbatch.jsonl, the usual trainer with micro-batches)
 
-Each row is a meter: the grey track is the whole 6 GB card, the fill is one step's peak memory. The SVGs animate
+Each row is a meter: the grey track is the whole 6 GiB card, the fill is one step's peak memory. The SVGs animate
 with SMIL (GitHub shows them through <img>, no scripts), end on the final frame, and come in a light and a dark
 version for the README's <picture> element, which GitHub switches with the viewer's theme.
 """
@@ -11,9 +12,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl"
-CARD = 6.0  # GB, RTX 4050 Laptop
+MB1 = ROOT / "benchmarks/gpu/results/laptop-rtx4050-grpo-microbatch.jsonl"
+CARD = 6.0  # GiB, RTX 4050 Laptop
 ROWS = [("torch_adamw_bf16", "AdamW", False), ("adalomo_bf16", "AdaLomo", False), ("lomo_bf16", "LOMO", False),
         ("dsc_stream_adafactor_bf16", "Streamed Adafactor", True), ("dsc_stream_bf16", "direct-stream SGD", True)]
+USUAL = [("torch_adamw_bf16", "AdamW"), ("torch_sgd_bf16", "SGD")]
 THEMES = {  # GitHub neutrals; accent and critical are validated slots (dataviz palette check, both surfaces)
     "light": dict(text="#1f2328", muted="#59636e", faint="#818b98", track="#eff2f5", other="#afb8c1",
                   accent="#257de0", oom="#d03b3b", oom_ink="#ffffff"),
@@ -29,7 +32,10 @@ def load():
         r = json.loads(line)
         if r.get("size") == "0.5B" and "method" in r:
             runs[(r["layout"], r["method"])] = None if r.get("oom") else r["peak_bytes"] / 2 ** 30
-    assert all(runs.get(("separate", m), "missing") is None for m, _, _ in ROWS), "separate rows must all be OOM"
+    for line in MB1.read_text().splitlines():
+        r = json.loads(line)
+        if r.get("layout") == "separate_mb1":
+            runs[("separate_mb1", r["method"])] = r["peak_bytes"] / 2 ** 30
     return runs
 
 
@@ -60,23 +66,21 @@ def svg(runs, c):
     add(f'<text x="24" y="62" font-size="13" fill="{c["muted"]}">Peak memory \u00b7 Qwen2.5-0.5B shape, bf16 \u00b7 '
         'prompt 2,048 tokens + 8 completions \u00d7 256 \u00b7 gradient checkpointing \u00b7 RTX 4050 Laptop</text>')
 
-    header(108, "USUAL TRAINER", "8 separate sequences \u00b7 18,432 positions")
-    y = 134
-    add(f'<text x="24" y="{y + 4.5}" font-size="14" fill="{c["text"]}">Any optimizer</text>')
-    track(y)
-    add(f'<rect x="{x0}" y="{y - bar / 2}" width="0" height="{bar}" rx="{bar / 2}" fill="{c["oom"]}">'
-        f'{grow(x1 - x0, 0.2, 1.1)}</rect>')
-    add(f'<g opacity="0">{appear(1.25)}'
-        f'<circle cx="{xv - 116}" cy="{y}" r="7" fill="{c["oom"]}"/>'
-        f'<path d="M{xv - 118.5} {y - 2.5}l5 5m0 -5l-5 5" stroke="{c["oom_ink"]}" stroke-width="1.6" '
-        'stroke-linecap="round"/>'
-        f'<text x="{xv}" y="{y + 4.5}" font-size="14" font-weight="600" text-anchor="end" fill="{c["text"]}">'
-        'out of memory</text></g>')
+    header(108, "USUAL TRAINER", "one sequence per micro-batch, gradients accumulated \u00b7 18,432 positions")
+    for i, (method, label) in enumerate(USUAL):
+        y = 134 + 30 * i
+        gb = runs[("separate_mb1", method)]
+        add(f'<text x="24" y="{y + 4.5}" font-size="14" fill="{c["text"]}">{label}</text>')
+        track(y)
+        add(f'<rect x="{x0}" y="{y - bar / 2}" width="0" height="{bar}" rx="{bar / 2}" fill="{c["other"]}">'
+            f'{grow(gb * unit, 0.2 + 0.12 * i)}</rect>')
+        add(f'<text x="{xv}" y="{y + 4.5}" font-size="14" text-anchor="end" font-variant-numeric="tabular-nums" '
+            f'fill="{c["text"]}" opacity="0">{gb:.2f} GiB{appear(0.9 + 0.12 * i)}</text>')
 
-    header(186, "WITH THE DSC CORE SHARED PROMPT", "prompt once + 8 completions \u00b7 4,096 positions")
-    adamw = runs[("shared", "torch_adamw_bf16")]
+    header(216, "WITH THE DSC CORE SHARED PROMPT", "prompt once + 8 completions \u00b7 4,096 positions")
+    sgd = runs[("separate_mb1", "torch_sgd_bf16")]
     for i, (method, label, ours) in enumerate(ROWS):
-        y = 214 + 36 * i
+        y = 244 + 36 * i
         gb = runs[("shared", method)]
         weight = 600 if ours else 400
         tag = f'<tspan fill="{c["muted"]}" font-weight="400" font-size="12" dx="6">DSC</tspan>' if ours else ""
@@ -86,23 +90,26 @@ def svg(runs, c):
         add(f'<rect x="{x0}" y="{y - bar / 2}" width="0" height="{bar}" rx="{bar / 2}" '
             f'fill="{c["accent"] if ours else c["other"]}">{grow(gb * unit, start)}</rect>')
         add(f'<text x="{xv}" y="{y + 4.5}" font-size="14" font-weight="{weight}" text-anchor="end" '
-            f'font-variant-numeric="tabular-nums" fill="{c["text"]}" opacity="0">{gb:.2f} GB{appear(start + 0.7)}'
+            f'font-variant-numeric="tabular-nums" fill="{c["text"]}" opacity="0">{gb:.2f} GiB{appear(start + 0.7)}'
             '</text>')
     best = runs[("shared", "dsc_stream_bf16")]
-    yb = 214 + 36 * len(ROWS) - 8
-    for gb, text, anchor in ((0, "0", "start"), (CARD, "6 GB card", "end")):
+    yb = 244 + 36 * len(ROWS) - 8
+    for gb, text, anchor in ((0, "0", "start"), (CARD, "6 GiB card", "end")):
         add(f'<text x="{x0 + gb * unit:.1f}" y="{yb + 10}" font-size="11" fill="{c["faint"]}" '
             f'text-anchor="{anchor}">{text}</text>')
-    add(f'<text x="{x0 + best * unit:.1f}" y="{yb + 10}" font-size="11.5" font-weight="600" fill="{c["muted"]}" '
-        f'text-anchor="middle" opacity="0">\u2191 {adamw / best:.1f}\u00d7 less than AdamW{appear(2.9)}</text>')
+    add(f'<text x="{x0 + best * unit - 5:.1f}" y="{yb + 10}" font-size="11.5" font-weight="600" fill="{c["muted"]}" '
+        f'text-anchor="start" opacity="0">\u2191 {sgd / best:.1f}\u00d7 less than SGD in the usual trainer'
+        f'{appear(2.9)}</text>')
     H = yb + 46
-    add(f'<text x="24" y="{H - 12}" font-size="11" fill="{c["faint"]}">Track = the whole 6 GB card. Measured run, '
+    add(f'<text x="24" y="{H - 12}" font-size="11" fill="{c["faint"]}">Track = the whole 6 GiB card. Measured run, '
         'random weights of the stated shape; shared-prompt log-probs and gradients equal separate sequences.</text>')
     head = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
-            f'font-family="{FONT}" role="img" aria-label="Peak GPU memory of one GRPO step. Usual trainer: out of '
-            f'memory with every optimizer. With the DSC Core shared prompt: AdamW {adamw:.2f} GB, AdaLomo '
-            f'{runs[("shared", "adalomo_bf16")]:.2f}, LOMO {runs[("shared", "lomo_bf16")]:.2f}, streamed Adafactor '
-            f'{runs[("shared", "dsc_stream_adafactor_bf16")]:.2f}, direct-stream SGD {best:.2f} GB.">')
+            f'font-family="{FONT}" role="img" aria-label="Peak GPU memory of one GRPO step, in GiB. Usual trainer, '
+            f'one sequence per micro-batch with gradients accumulated: AdamW '
+            f'{runs[("separate_mb1", "torch_adamw_bf16")]:.2f}, SGD {sgd:.2f}. With the DSC Core shared prompt: '
+            f'AdamW {runs[("shared", "torch_adamw_bf16")]:.2f}, AdaLomo {runs[("shared", "adalomo_bf16")]:.2f}, '
+            f'LOMO {runs[("shared", "lomo_bf16")]:.2f}, streamed Adafactor '
+            f'{runs[("shared", "dsc_stream_adafactor_bf16")]:.2f}, direct-stream SGD {best:.2f}.">')
     return "\n".join([head, *o, "</svg>", ""])
 
 

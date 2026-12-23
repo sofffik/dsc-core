@@ -3,6 +3,10 @@
 Predictions were written before every run: [PREDICTION.md](PREDICTION.md). Raw lines: [results/](results/).
 Summaries are produced by `python analyze.py results/<file>.jsonl`. "Paired" = same seed, same batches.
 
+Memory units (found 2026-12-23, kept as first written): the laptop tables of section 1 give GiB = 2^30 bytes,
+labelled "GB" in the older ones; the Colab T4 tables (section 2 and jobs H/H2) give GB = 10^9 bytes. The README
+uses GiB throughout. GiB = GB / 1.074.
+
 ## 1. Laptop RTX 4050 (6 GB), 2026-12-22 — GPT-2 small shape, random weights, byte tokens
 
 Random weights and byte tokens because the laptop must not hold model or dataset files; speed and memory do not
@@ -89,9 +93,11 @@ activations dominate and the gain is the head/embedding gradient only. Speed not
 
 One prompt of 2,048 tokens, 8 completions of 256 tokens, loss -(advantage x log-prob); Qwen2.5 shapes with random
 weights, bfloat16, non-reentrant checkpointing, vocabulary scores in 128 MB chunks. `separate` = 8 sequences of
-2,304 tokens; `shared` = `dsc_core.shared_prefix.group_logprobs` (4,096 positions). Predictions 44-48.
+2,304 tokens in one batch; `shared` = `dsc_core.shared_prefix.group_logprobs` (4,096 positions). Predictions 44-48.
+A usual trainer would run the 8 sequences as micro-batches with gradient accumulation instead; that baseline fits
+and is measured in job M below.
 
-| Qwen2.5 shape, optimizer | separate | shared |
+| Qwen2.5 shape, optimizer | 8 sequences in one batch | shared |
 | --- | --- | --- |
 | 0.5B, `torch` AdamW (fused) | OOM | 4.10 GB / 1.48 s |
 | 0.5B, AdaLomo | OOM | 2.47 GB / 1.88 s |
@@ -166,6 +172,97 @@ One seed on 300 problems: about +-3 points of noise per value.
   the stream: LOMO's global norm clipping needs a second backward; a per-layer norm limit is known when each
   layer's gradient is formed. Not built yet. Streamed Adafactor stays the default; it is RMS-normalised and its
   update clipping is exactly such a per-layer guard, which is why it did not collapse.
+
+### GRPO with the per-layer step guard (job H3, predictions 61-65, [raw](results/laptop-rtx4050-grpo-guard.jsonl))
+
+`SGD(max_change=c)`: the stream scales each weight's step down so that RMS(step) <= c * max(RMS(weight), 1e-3)
+(LARC's clipping mode, applied per weight when its gradient is formed; no second backward). This is a different
+update from plain SGD, not a faster copy of it. Same task and settings as H/H2, but run on the laptop RTX 4050
+(Colab refused a T4), one seed, 300 held-out problems (95 % interval about +-5.5 points per value).
+
+| Update | lr | c | Step 0 | 50 | 100 | 200 | 300 | 400 | 450 | 500 | Pieces clipped | Update time (laptop) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| guarded SGD | 1e-4 | 3e-5 | 38 % | 46 % | 50 % | 53 % | 59 % | 57 % | 61 % | **59 %** | 11-13 % | 0.43 s |
+| guarded SGD | 1e-4 | 1e-4 | 38 % | 53 % | 55 % | 58 % | 55 % | 57 % | 59 % | 56 % | 2-3 % | 0.42 s |
+| guarded SGD | 1e-3 | 3e-5 | 38 % | 42 % | 44 % | 49 % | 56 % | 54 % | 57 % | 51 % | 59-62 % | 0.36 s |
+| guarded SGD | 1e-3 | 1e-4 | 38 % | **3 %** | 25 % | 31 % | 42 % | 40 % | 45 % | 40 % | 19-37 % | 0.27 s |
+| streamed Adafactor (control) | 1e-6 | - | 38 % | 50 % | 44 % | 55 % | 50 % | 58 % | 55 % | **63 %** | - | 0.75 s |
+
+Peak memory was 3.80-4.23 GiB for every run, Adafactor included (activations of the sampled completions set the
+peak here, and they vary with completion length). Plain SGD at lr 1e-4 collapsed to 0 % after step 250 in H2.
+
+- 61 (one guarded setting >= 40 % at every evaluation from step 100): **passes**: both lr 1e-4 settings and
+  lr 1e-3 with c = 3e-5 never fall below 44 %.
+- 62 (best guarded setting ends 3-12 points below Adafactor): **passes at the edge**: 59 vs 63 % at step 500
+  (4 points, inside the noise); the means of the last three evaluations are 59 vs 59 %.
+- 63 (lr 1e-3, c = 3e-5 clips > 90 %; lr 1e-4, c = 1e-4 clips < 20 %): **half fails**: the first clips about
+  60 %, not > 90 %; the second clips 2-3 %, as predicted. lr 1e-3 with the looser c = 1e-4 drops to 3 % at step 50
+  and recovers only to 40-45 %: the guard limits the damage of a too-large lr but does not remove it.
+- 64 (guard adds <= 20 % to the update time, no memory): **not measured cleanly**: H2's plain-SGD times are from
+  the T4, these from the laptop, whose update steps run about 1.6x slower (Adafactor 0.75 s here vs 0.46 s on
+  the T4). Memory: no difference visible against Adafactor. Job M measures the guard's cost on one card.
+- 65 (decision): guarded SGD trains GRPO without collapse on this task (one seed, two lrs; the best setting is at
+  the grid's lower lr edge, and the lr was chosen on the same 300 problems that are reported). The README names
+  it as its own update and keeps streamed Adafactor as the default; "as good as Adafactor" is not shown.
+
+### The usual trainer with micro-batches, and the guard's cost (job M, predictions 71-75, [raw](results/laptop-rtx4050-grpo-microbatch.jsonl))
+
+QA pointed out that "8 separate sequences run out of memory" put all 8 sequences in one batch, while real trainers
+use micro-batches with gradient accumulation. Same GRPO shape as above (Qwen2.5-0.5B shape, bf16, checkpointing,
+prompt 2,048 + 8 x 256); `separate_mb1` runs one sequence per micro-batch and one optimizer step after all 8.
+Peak in GiB; step time is the median of 4 steps. The first session ran slower throughout (shared AdamW 2.12 s,
+streamed Adafactor 6.35 s, against 1.42-1.48 s and 2.18-2.51 s in other sessions), so its times were repeated in
+two more sessions with the methods in alternating order; all three sessions are in the raw file.
+
+| Layout, update | Peak | Step, session 1 | Step, sessions 2-3 |
+| --- | --- | --- | --- |
+| micro-batch 1, `torch` AdamW | 5.23 GiB | 24.1 s | 24.9 s |
+| micro-batch 1, `torch` SGD | 3.38 GiB | 16.2 s | 16.7 s |
+| shared prompt, `torch` AdamW | 4.10 GiB | 2.12 s | 1.42, 1.43 s |
+| shared prompt, `direct-stream` SGD | 1.76 GiB | 1.88 s | 1.80, 1.76, 1.78 s |
+| shared prompt, guarded SGD (`max_change=3e-5`) | 1.76 GiB | 3.53 s | 2.73, 2.55 s |
+| shared prompt, streamed Adafactor | 1.79 GiB | 6.35 s | 2.51 s |
+
+- 71 (AdamW micro-batch 1 fits in 4.1-4.6 GB): **fits, but the range fails**: 5.23 GiB, 1.13 GiB above AdamW with
+  the shared prompt. The shared prompt does not decide whether AdamW fits on this card, but it saves memory.
+- 72 (SGD micro-batch 1 in 2.2-2.7 GB, 0.4-0.9 above `direct-stream`): **fails**: 3.38 GiB, 1.62 GiB above. Which
+  part of one 2,304-token sequence sets the peak was not measured.
+- 73 (micro-batch 1 is 3-5x slower): **fails, it is slower than predicted**: SGD 16.7 s vs `direct-stream` 1.78 s
+  (9.4x), AdamW 24.9 s vs 1.43 s (17x), for 4.5x more positions. Eight small backward passes use the card worse
+  than one pass over 4,096 positions; the split of the time was not measured.
+- 74 (decision): done: the README compares with micro-batch 1 and drops the "out of memory" claim for the usual
+  trainer; the one-batch result is kept as one sentence.
+- 75 (guard: memory within 0.05 GB, step at most +20 %): **memory passes** (identical peaks), **time fails**: +45-52 %
+  in sessions 2-3. The squared norm of each weight's step costs about as much as forming the step itself (a Gram
+  product of the input and output gradients). A cheaper norm (for example a sketch) is the next thing to try if
+  the guard is used for speed.
+
+### Conversation trees, prefix tree vs separate threads (job T, predictions 66-70, [raw](results/laptop-rtx4050-tree-oasst.jsonl))
+
+300 English OASST1 conversations with more than one thread (1,716 threads, 550,265 tokens with the Qwen tokenizer;
+3 more conversations as warm-up; apache-2.0), threads cut at 1,024 tokens, none over 4,096 tree nodes. Real
+Qwen2.5-0.5B-Instruct, fp32, gradient checkpointing, one forward + backward per conversation, laptop RTX 4050.
+`padded` = all threads of a conversation in one padded batch; `each` = one thread at a time, gradients
+accumulated; `tree` = `dsc_core` prefix tree, every shared turn once (dense node mask). Peak = memory above the
+weights, gradients included (fp32 gradients alone are 1.84 GiB).
+
+| Layout | Positions run | Time, 300 conversations | Peak extra memory | Out of memory |
+| --- | --- | --- | --- | --- |
+| padded batch | 838,856 (1.55x) | 2,373 s (2.55x) | 3.35 GiB | 0 |
+| one thread at a time | 540,673 (1.00x) | 1,335 s (1.43x) | 3.48 GiB | 0 |
+| **prefix tree** | **352,502 (0.65x)** | **931 s (1.00x)** | **2.86 GiB** | 0 |
+
+Tree loss equals padded loss to 9.0e-7 relative on every conversation (fp32).
+
+- 66 (tree / each positions 0.60-0.70; padded / each 1.3-2.0): **passes**, 0.65 and 1.55.
+- 67 (tree time 0.60-0.80 x each and 0.35-0.60 x padded): **passes**, 0.70 and 0.39. Time follows positions.
+- 68 (each lowest memory; tree within 1.5x of each; padded >= 1.2x tree): **fails in the good direction**: the
+  tree is lowest (2.86 GiB), `each` highest (3.48 GiB), padded only 1.17x the tree. Why `each` peaks above the tree was not measured
+  (the peak is a maximum over 300 conversations and may come from one allocator state); the claim kept is only
+  that the tree needs no more memory than the other two layouts here.
+- 69 (tree loss = padded loss to <= 1e-5): **passes**, 9.0e-7.
+- 70 (decision): conversation trees become a measured use case in the README: 1.43x faster than training thread
+  by thread on OASST1-style data and 2.55x faster than one padded batch, with the same loss and less memory.
 
 ### bfloat16 weights without an fp32 copy ([raw](results/laptop-rtx4050-memory-bf16.jsonl))
 

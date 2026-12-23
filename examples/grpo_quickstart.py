@@ -1,6 +1,6 @@
-# One GRPO-style update for any Hugging Face decoder (a tiny random Qwen2 here: no download).
+# One GRPO-style update for a Hugging Face decoder (a tiny random Qwen2 here: no download).
 # The prompt runs once for all completions, and every weight is updated during the backward pass
-# (exact SGD or Adafactor) without storing a single weight gradient.
+# (plain SGD, guarded SGD or Adafactor) without storing a single weight gradient.
 from pathlib import Path
 import sys
 
@@ -24,7 +24,7 @@ prompt = torch.randint(1000, (256,), device=device)          # one prompt ...
 completions = torch.randint(1000, (8, 64), device=device)    # ... and 8 sampled completions
 advantages = torch.randn(8, device=device)                   # from your reward model
 
-optimizer = Adafactor()  # keep it across steps; omit it for exact plain SGD
+optimizer = Adafactor()  # keep it across steps; SGD(max_change=3e-5) for guarded SGD, omit for plain SGD
 with stream_step(model, lr=1e-3, optimizer=optimizer) as step:
     for i in range(3):
         logp = group_logprobs(model, prompt, completions)    # (8, 64), as 8 separate sequences

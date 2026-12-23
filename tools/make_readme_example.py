@@ -1,11 +1,12 @@
 """Write docs/grpo-example-{light,dark}.svg: one GRPO step played stage by stage, for the README example.
 
-python tools/make_readme_example.py   (reads benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl)
+python tools/make_readme_example.py   (reads benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl and
+                                       laptop-rtx4050-grpo-microbatch.jsonl)
 
-Two lanes run the same step. The usual trainer copies the 2,048-token prompt into 8 sequences and keeps every
-weight gradient until one optimizer step; DSC Core runs the prompt once with the 8 completions attached and updates
+Two lanes run the same step with the same SGD update. The usual trainer copies the 2,048-token prompt into 8
+sequences, runs them one per micro-batch and keeps every accumulated weight gradient until one optimizer step; DSC Core runs the prompt once with the 8 completions attached and updates
 each layer as soon as its gradient exists. A stage bar on top shows the stage (rollout, forward, backward, peak
-memory). Memory bars share one axis, the whole 6 GB card; their end values are the measured peaks, the motion
+memory). Memory bars share one axis, the whole 6 GiB card; their end values are the measured peaks, the motion
 in between is schematic. The loop starts and ends on the result, so a still frame (no SMIL) shows the outcome.
 SMIL only, no scripts: GitHub plays it through <img>.
 """
@@ -14,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl"
+MB1 = ROOT / "benchmarks/gpu/results/laptop-rtx4050-grpo-microbatch.jsonl"
 CARD, T, LAYERS = 6.0, 9.0, 12  # GB card, seconds per loop, layer columns drawn
 THEMES = {  # same slots as tools/make_readme_chart.py
     "light": dict(text="#1f2328", muted="#59636e", faint="#818b98", track="#eff2f5", line="#d1d9e0",
@@ -68,15 +70,18 @@ def load():
         if r.get("size") == "0.5B" and "method" in r:
             runs[(r["layout"], r["method"])] = None if r.get("oom") else r["peak_bytes"] / 2 ** 30
             weights[(r["layout"], r["method"])] = r["weights_bytes"] / 2 ** 30
-    sep = [m for (lay, m) in runs if lay == "separate"]
-    assert sep and all(runs[("separate", m)] is None for m in sep), "separate rows must all be OOM"
+    for line in MB1.read_text().splitlines():
+        r = json.loads(line)
+        if r.get("layout") == "separate_mb1":
+            runs[("separate_mb1", r["method"])] = r["peak_bytes"] / 2 ** 30
+            weights[("separate_mb1", r["method"])] = r["weights_bytes"] / 2 ** 30
     return runs, weights
 
 
 def stage_bar(c):
     o = []
     names = [("1", "Rollout", "8 \u00d7 256 tokens"), ("2", "Forward", "all layers"),
-             ("3", "Backward", "gradients and updates"), ("4", "Peak memory", "6 GB card")]
+             ("3", "Backward", "gradients and updates"), ("4", "Peak memory", "6 GiB card")]
     spans = [(B, C), (C, D), (D, F), (F, 1.0)]
     gap, x, y = 12, 24, 92
     w = (W - 48 - gap * 3) / 4
@@ -113,7 +118,7 @@ def lane(c, ty, ours, peak, wgt):
     if ours:
         head = ("DSC CORE", "prompt once + 8 completions \u00b7 4,096 positions \u00b7 direct-stream update")
     else:
-        head = ("USUAL TRAINER", "prompt copied 8\u00d7 \u00b7 18,432 positions \u00b7 AdamW")
+        head = ("USUAL TRAINER", "8 micro-batches of 1 sequence \u00b7 18,432 positions \u00b7 SGD")
     add(f'<text x="24" y="{ty + 24}" font-size="11.5" font-weight="600" letter-spacing="0.06em" '
         f'fill="{c["text"] if ours else c["muted"]}">{head[0]}<tspan font-weight="400" letter-spacing="0" '
         f'font-size="12" fill="{c["faint"]}" dx="10">{head[1]}</tspan></text>')
@@ -178,33 +183,21 @@ def lane(c, ty, ours, peak, wgt):
     # memory: starts at the resident weights, rises through the step, ends at the measured peak
     my = ty + 58
     add(f'<text x="{X0}" y="{my - 14}" font-size="11" fill="{c["faint"]}">GPU memory</text>')
-    add(f'<text x="{X1}" y="{my - 14}" font-size="11" fill="{c["faint"]}" text-anchor="end">6 GB card</text>')
+    add(f'<text x="{X1}" y="{my - 14}" font-size="11" fill="{c["faint"]}" text-anchor="end">6 GiB card</text>')
     meter_track(o, c, my)
     full = X1 - X0
-    end = full * min(peak, CARD) / CARD if peak else full
+    end = full * min(peak, CARD) / CARD
     base = wgt * UNIT
     mid = base + (0.6 if ours else 0.88) * (end - base)
     pts = [(0, end), (A, end), (B, base), (C, base), (D, mid), (E, end), (1, end)]
     pts = [(t, round(v, 1)) for t, v in pts]
     add(f'<rect x="{X0}" y="{my - BAR / 2}" width="{pts[0][1]}" height="{BAR}" rx="{BAR / 2}" fill="{main}">'
         f'{anim("width", pts)}</rect>')
-    op = shown(F)
-    if peak:
-        add(f'<g opacity="1">{anim("opacity", op)}'
-            f'<text x="{XV}" y="{my + 5}" font-size="15" font-weight="600" text-anchor="end" '
-            f'font-variant-numeric="tabular-nums" fill="{c["text"]}">{peak:.2f} GB</text>'
-            f'<text x="{XV}" y="{my + 22}" font-size="11" text-anchor="end" fill="{c["faint"]}">'
-            'peak \u00b7 direct-stream SGD</text></g>')
-    else:
-        add(f'<g opacity="1">{anim("opacity", op)}'
-            f'<rect x="{X0}" y="{my - BAR / 2}" width="{full}" height="{BAR}" rx="{BAR / 2}" fill="{c["oom"]}"/>'
-            f'<circle cx="{XV - 112}" cy="{my}" r="6.5" fill="{c["oom"]}"/>'
-            f'<path d="M{XV - 114.3} {my - 2.3}l4.6 4.6m0 -4.6l-4.6 4.6" stroke="{c["oom_ink"]}" '
-            'stroke-width="1.5" stroke-linecap="round"/>'
-            f'<text x="{XV}" y="{my + 5}" font-size="14" font-weight="600" text-anchor="end" fill="{c["text"]}">'
-            'out of memory</text>'
-            f'<text x="{XV}" y="{my + 22}" font-size="11" text-anchor="end" fill="{c["faint"]}">'
-            'with every optimizer tested</text></g>')
+    note = "peak \u00b7 direct-stream SGD" if ours else "peak \u00b7 torch SGD, gradients kept"
+    add(f'<g opacity="1">{anim("opacity", shown(F))}'
+        f'<text x="{XV}" y="{my + 5}" font-size="15" font-weight="600" text-anchor="end" '
+        f'font-variant-numeric="tabular-nums" fill="{c["text"]}">{peak:.2f} GiB</text>'
+        f'<text x="{XV}" y="{my + 22}" font-size="11" text-anchor="end" fill="{c["faint"]}">{note}</text></g>')
     return o
 
 
@@ -228,20 +221,22 @@ def context(c, ty, runs):
         add(f'<rect x="{X0}" y="{y - BAR / 2}" width="{w}" height="{BAR}" rx="{BAR / 2}" fill="{c["other"]}">'
             f'{anim("width", pts)}</rect>')
         add(f'<text x="{XV}" y="{y + 4.5}" font-size="12.5" text-anchor="end" font-variant-numeric="tabular-nums" '
-            f'fill="{c["text"]}">{gb:.2f} GB{anim("opacity", shown(t0 + 0.04))}</text>')
+            f'fill="{c["text"]}">{gb:.2f} GiB{anim("opacity", shown(t0 + 0.04))}</text>')
     return o
 
 
 def svg(runs, weights, c):
     best = runs[("shared", "dsc_stream_bf16")]
     others = {m: runs[("shared", m)] for m in ("torch_adamw_bf16", "adalomo_bf16", "lomo_bf16")}
+    usual = runs[("separate_mb1", "torch_sgd_bf16")]
     label = ("One GRPO step played in four stages: rollout, forward, backward, peak memory. Qwen2.5-0.5B shape, "
-             "bf16, prompt 2,048 tokens plus 8 completions of 256. Usual trainer: the prompt is copied into 8 "
-             "sequences (18,432 positions) and every weight gradient is kept until one AdamW step; out of memory "
-             "on a 6 GB RTX 4050 Laptop with every optimizer tested. DSC Core: the prompt runs once with the 8 "
-             "completions attached (4,096 positions) and each layer is updated as soon as its gradient exists; "
-             f"{best:.2f} GB. Same shared prompt with other optimizers: AdamW {others['torch_adamw_bf16']:.2f} GB, "
-             f"AdaLomo {others['adalomo_bf16']:.2f} GB, LOMO {others['lomo_bf16']:.2f} GB.")
+             "bf16, prompt 2,048 tokens plus 8 completions of 256, the same SGD update in both lanes. Usual "
+             "trainer: the prompt is copied into 8 sequences run one per micro-batch (18,432 positions) and every "
+             f"weight gradient is kept until one optimizer step; {usual:.2f} GiB on a 6 GiB RTX 4050 Laptop. "
+             "DSC Core: the prompt runs once with the 8 completions attached (4,096 positions) and each layer is "
+             f"updated as soon as its gradient exists; {best:.2f} GiB. Same shared prompt with other optimizers: "
+             f"AdamW {others['torch_adamw_bf16']:.2f} GiB, AdaLomo {others['adalomo_bf16']:.2f} GiB, "
+             f"LOMO {others['lomo_bf16']:.2f} GiB.")
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
          f'font-family="{FONT}" role="img" aria-label="{label}">',
          f'<text x="24" y="36" font-size="20" font-weight="600" fill="{c["text"]}">One GRPO step, stage by stage</text>',
@@ -249,10 +244,10 @@ def svg(runs, weights, c):
          '\u00b7 Qwen2.5-0.5B shape, bf16, gradient checkpointing \u00b7 same log-probs and gradients in both lanes'
          '</text>']
     o += stage_bar(c)
-    o += lane(c, 106, False, runs[("separate", "torch_adamw_bf16")], weights[("separate", "torch_adamw_bf16")])
+    o += lane(c, 106, False, usual, weights[("separate_mb1", "torch_sgd_bf16")])
     o += lane(c, 226, True, best, weights[("shared", "dsc_stream_bf16")])
     o += context(c, 346, runs)
-    o.append(f'<text x="24" y="{H - 28}" font-size="11" fill="{c["faint"]}">Measured on an RTX 4050 Laptop (6 GB), '
+    o.append(f'<text x="24" y="{H - 28}" font-size="11" fill="{c["faint"]}">Measured on an RTX 4050 Laptop (6 GiB), '
              'random weights of the stated shape; shared-prompt results equal separate sequences in fp64 tests.'
              f'<tspan x="24" dy="15">Memory bars move schematically during the step; their end values are the '
              'measured peaks. 12 of the 24 layers drawn.</tspan></text>')

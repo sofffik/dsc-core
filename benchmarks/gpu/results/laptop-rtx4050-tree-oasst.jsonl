@@ -1,0 +1,5 @@
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "torch": "2.5.1+cu121", "model": "Qwen/Qwen2.5-0.5B-Instruct", "cap": 1024}
+{"kind": "data", "conversations": 303, "skipped_large": 0, "license": "apache-2.0", "note": "trees with >1 thread only", "threads": 1716, "tokens": 550265}
+{"kind": "result", "method": "padded", "conversations": 300, "seconds": 2372.89, "peak_extra_bytes": 3594575872, "positions": 838856, "out_of_memory": 0, "max_rel_loss_gap_tree_vs_padded": 8.997080784675903e-07}
+{"kind": "result", "method": "each", "conversations": 300, "seconds": 1334.59, "peak_extra_bytes": 3736599552, "positions": 540673, "out_of_memory": 0, "max_rel_loss_gap_tree_vs_padded": 8.997080784675903e-07}
+{"kind": "result", "method": "tree", "conversations": 300, "seconds": 931.33, "peak_extra_bytes": 3071321600, "positions": 352502, "out_of_memory": 0, "max_rel_loss_gap_tree_vs_padded": 8.997080784675903e-07}

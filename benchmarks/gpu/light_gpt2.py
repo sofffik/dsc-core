@@ -1,4 +1,4 @@
-"""DSC Light (Sofi Budman's input-Gram correction of the Adam step) on GPT-2 small, ordinary long text.
+"""DSC Light (Sofia Budman's input-Gram correction of the Adam step) on GPT-2 small, ordinary long text.
 
 Her algorithm ("light10" in her research notes), ported to
 GPT-2's Conv1D layers (weight [in, out], y = x W + b), so the map multiplies from the left:
@@ -135,7 +135,7 @@ class Muon:
 class Soap:
     """Two-sided SOAP as published (betas 0.95/0.95, eps 1e-8, basis refresh every 10 steps by one power
     iteration + QR, first gradient only builds the bases) on every Conv1D projection; AdamW (rest_lr) on the rest.
-    Same code as the SOAP reference used in Sofi Budman's optimizer tests, per matrix tables."""
+    Same code as the SOAP reference used in Sofia Budman's optimizer tests, per matrix tables."""
     B1 = B2 = 0.95
 
     def __init__(s, model, lr, rest_lr, freq=10):

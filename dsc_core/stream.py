@@ -241,7 +241,9 @@ def stream_step(model, lr, optimizer=None):
     handles = []
     # Stochastic rounding draws from its own generator, so it does not shift dropout or data sampling. Each
     # context gets a new seed (a process-wide counter): one context per step must not reuse the same noise per
-    # element, or a steady sub-ulp update would move an element every step or never.
+    # element, or a steady sub-ulp update would move an element every step or never. Reproducibility: the noise
+    # depends on how many contexts the process opened before, so a run resumed from a checkpoint (counter back at
+    # 0) draws different noise than the uninterrupted run; the expected update is the same.
     rng = torch.Generator(device=params[0].device)
     rng.manual_seed(0x5D5C + 0x9E3779B97F4A7C15 * next(_CONTEXTS) % (1 << 62))
     alias = {k: w.detach() for k, (w, _) in groups.items()}  # shares storage and version counter
