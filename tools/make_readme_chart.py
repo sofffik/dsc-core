@@ -102,8 +102,10 @@ def svg(runs, c):
             f'text-anchor="{anchor}">{text}</text>')
     add(f'<text x="{x0 + best * unit - 5:.1f}" y="{yb + 10}" font-size="11.5" font-weight="600" fill="{c["muted"]}" '
         f'text-anchor="start" opacity="0">\u2191 {sgd / best:.1f}\u00d7 less than SGD in the usual trainer'
+        f'<tspan x="{x0 + best * unit + 7:.1f}" dy="15" font-weight="400">prompt sharing {sgd:.2f} \u2192 '
+        f'{runs[("shared", "torch_sgd_bf16")]:.2f} GiB, streaming \u2192 {best:.2f} GiB</tspan>'
         f'{appear(2.9)}</text>')
-    H = yb + 46
+    H = yb + 60
     add(f'<text x="24" y="{H - 12}" font-size="11" fill="{c["faint"]}">Track = the whole 6 GiB card. Measured run, '
         'random weights of the stated shape; shared-prompt log-probs and gradients equal separate sequences.</text>')
     head = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '

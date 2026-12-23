@@ -26,7 +26,7 @@ DSC (Dynamic Structural Compression) avoids work that repeats. For training this
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/grpo-memory-dark.svg">
-  <img src="docs/grpo-memory-light.svg" width="880" alt="Peak GPU memory of one GRPO step on a 6 GiB GPU. Usual trainer with one sequence per micro-batch and gradients accumulated: AdamW 5.23 GiB, SGD 3.38 GiB. With the DSC Core shared prompt: AdamW 4.10, AdaLomo 2.47, LOMO 1.96, streamed Adafactor 1.79, direct-stream SGD 1.76 GiB, 1.9x less than the same SGD update in the usual trainer">
+  <img src="docs/grpo-memory-light.svg" width="880" alt="Peak GPU memory of one GRPO step on a 6 GiB GPU. Usual trainer with one sequence per micro-batch and gradients accumulated: AdamW 5.23 GiB, SGD 3.38 GiB. With the DSC Core shared prompt: AdamW 4.10, SGD 2.24, AdaLomo 2.47, LOMO 1.96, streamed Adafactor 1.79, direct-stream SGD 1.76 GiB, 1.9x less than the same SGD update in the usual trainer (prompt sharing 3.38 -> 2.24 GiB, streaming 2.24 -> 1.76 GiB)">
 </picture>
 
 One prompt of 2,048 tokens, 8 completions of 256 tokens, Qwen2.5-0.5B shape, bfloat16, gradient checkpointing,
