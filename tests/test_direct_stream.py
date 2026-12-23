@@ -90,6 +90,15 @@ class DirectStreamTest(unittest.TestCase):
         self.assertEqual(set(out.float().unique().tolist()), {1.0, 1.0078125})
         self.assertAlmostEqual(out.float().mean().item(), 1.0 + 2 ** -10, delta=2e-5)
 
+    def test_stochastic_rounding_keeps_nan_and_inf(self):
+        from dsc_core.direct import _round_into
+        patterns = torch.tensor([0x7fc00000, 0x7fffffff, -1, -65535, 0x7f800000], dtype=torch.int32)
+        value = patterns.view(torch.float32).repeat(4000)
+        out = torch.empty_like(value, dtype=torch.bfloat16)
+        _round_into(out, value)
+        self.assertTrue(out.float().view(4000, 5)[:, :4].isnan().all())
+        self.assertTrue(out.float().view(4000, 5)[:, 4].isinf().all())
+
     def test_bf16_tracks_fp64_sgd(self):
         # A learnable repeated pattern, 60 steps. bfloat16 weights without an fp32 copy, stochastic rounding:
         # the held-out loss must follow the fp64 SGD run (measured gap 0.003 of a 0.71 drop; round-to-nearest

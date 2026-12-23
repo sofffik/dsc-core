@@ -238,3 +238,17 @@ forward + backward per conversation; `padded` = all threads in one padded batch,
     simpler layout removes the repeats); if tree is not faster than `each`, prefix trees stay documented for GRPO
     groups only.
 
+## Job M: the usual trainer with micro-batches (laptop RTX 4050, written 2026-12-23 11:45, after the QA review)
+
+QA pointed out that the README's "8 separate sequences run out of memory" puts all 8 sequences in one batch, while
+real trainers use micro-batches with gradient accumulation. `grpo_mem.py --layouts separate_mb1`: Qwen2.5-0.5B shape,
+bf16, checkpointing, prompt 2,048 + 8 x 256, one sequence per micro-batch, one optimizer step.
+
+71. AdamW bf16, micro-batch 1: fits, 4.1-4.6 GB (weights 1 + gradients 1 + moments 2 GB + one sequence), i.e. about
+    the same as AdamW with the shared prompt (4.10 GB): the shared prompt does not decide whether AdamW fits.
+72. torch SGD bf16, micro-batch 1: 2.2-2.7 GB, 0.4-0.9 GB above `direct-stream` with the shared prompt (1.76 GB).
+73. Time: micro-batch 1 runs 8 x 2,304 = 18,432 positions against 4,096 shared, so its step is 3-5x slower than the
+    same update with the shared prompt.
+74. Decision: the README headline becomes compute and memory against micro-batch 1 (no "out of memory" claim for
+    a trainer that accumulates); the one-batch column is renamed "8 sequences in one batch".
+

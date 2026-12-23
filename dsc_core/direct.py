@@ -133,7 +133,10 @@ def _round_into(dest, value, generator=None):
         return
     bits = value.contiguous().view(torch.int32)
     noise = torch.randint(0, 1 << 16, bits.shape, dtype=torch.int32, device=bits.device, generator=generator)
-    dest.copy_(((bits + noise) & -65536).view(torch.float32))  # low 16 bits are zero: the cast is exact
+    rounded = ((bits + noise) & -65536).view(torch.float32)  # low 16 bits are zero: the cast is exact
+    # The integer sum wraps only for NaN patterns with high mantissa bits (they would turn into -0 or tiny
+    # numbers and hide a divergence): keep every NaN a NaN.
+    dest.copy_(torch.where(value.isnan(), value, rounded))
 
 
 @torch.no_grad()
