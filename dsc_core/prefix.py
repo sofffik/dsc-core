@@ -47,3 +47,25 @@ def plan(inputs, limit):
     if 8 * len(ids) > 7 * adaptive * length:
         return None
     return Tree(ids, depths, paths, owners, leaves)
+
+
+def tree_of(rows):
+    """Prefix tree over token rows of any lengths (no size limit; for whole conversation trees). Pass targets
+    to tree_loss right-padded with -100 to the longest row."""
+    nodes, ids, depths, paths, owners = {}, [], [], [], []
+    for row in rows:
+        parent, path = -1, []
+        for depth, token in enumerate(row):
+            key = (parent, int(token))
+            if key not in nodes:
+                nodes[key] = len(ids)
+                owners.append(len(paths))
+                ids.append(int(token))
+                depths.append(depth)
+            parent = nodes[key]
+            path.append(parent)
+        if not path:
+            raise ValueError("tree_of needs rows of at least one token")
+        paths.append(path)
+    return Tree(ids, depths, paths, owners, len({path[-1] for path in paths}))
+

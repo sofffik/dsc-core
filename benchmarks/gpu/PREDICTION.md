@@ -202,3 +202,39 @@ Grid 1e-4, 3e-4, 1e-3, 3e-3.
 60. Decision: if 59 holds, README keeps "SGD = memory floor, Adafactor = default"; if SGD matches AdamW, the README
     says so and the 0.7 GB difference becomes the headline.
 
+## Job H3: GRPO with the per-layer step guard, `SGD(max_change=c)` (Colab T4, written 2026-12-23 10:50 before the run)
+
+Same setting as jobs H / H2. The guard scales a layer's step down so that RMS(step) <= c * max(RMS(weight), 1e-3)
+(LARC's clipping mode, per weight, formed inside the stream). Runs: lr 1e-4 and 1e-3, each with c = 3e-5 and
+1e-4; streamed Adafactor 1e-6 again as the same-session control. For scale: Adafactor at lr 1e-6 moves an element
+by at most ~1e-6 a step, about 5e-5 of a typical Qwen2.5-0.5B projection RMS (~0.02).
+
+61. At least one guarded setting does not collapse: accuracy >= 40 % at every evaluation from step 100 to 500.
+62. The best guarded setting ends 3-12 points below the Adafactor control (no per-weight scaling, no second
+    moments).
+63. At lr 1e-3, c = 3e-5 clips > 90 % of update pieces (it behaves like layer-normalised SGD); at lr 1e-4,
+    c = 1e-4 clips < 20 %.
+64. The guard adds <= 20 % to the update time of plain SGD (0.17-0.20 s in H2 at lr 1e-4) and no memory
+    (peak within 0.05 GB of plain SGD's 4.54 GB). Note from H2: plain SGD and Adafactor peak alike here (4.54 vs
+    4.56 GB, activations set the peak), so in this GRPO setting the guard buys stability, not memory.
+65. Decision: if 61 holds and 62 is at most 5 points, README says guarded SGD trains GRPO and is the memory floor
+    where the update sets the peak (3B: 8.17 vs 8.80 GB); otherwise streamed Adafactor stays the only
+    recommendation and the guard is documented as a stabiliser.
+
+## Job T: whole OASST1 conversation trees, prefix tree vs separate threads (Colab T4, written 2026-12-23 10:50)
+
+`tree_oasst.py`: 300 English OASST1 conversations with more than one thread (3 more for warm-up), threads cut at
+1,024 tokens, trees over 4,096 nodes skipped (counted). Real Qwen2.5-0.5B-Instruct, fp32, checkpointing, one
+forward + backward per conversation; `padded` = all threads in one padded batch, `each` = one thread at a time,
+`tree` = dsc_core prefix tree (dense node mask). The job-D scan found 35 % repeated tokens with GPT-2 tokens.
+
+66. Positions: tree / each = 0.60-0.70; padded / each = 1.3-2.0.
+67. Time: tree = 0.60-0.80 x each and 0.35-0.60 x padded (the linear layers dominate at these lengths, so time
+    follows positions; the dense mask costs little below 4k nodes).
+68. Peak extra memory (gradients included, ~2 GB fp32 for every method): each lowest; tree within 1.5x of each;
+    padded >= 1.2x tree.
+69. Tree loss equals padded loss to <= 1e-5 relative on every conversation.
+70. Decision: if 67 holds, README adds conversation trees as a measured use case (OASST1-style data, where no
+    simpler layout removes the repeats); if tree is not faster than `each`, prefix trees stay documented for GRPO
+    groups only.
+

@@ -151,6 +151,32 @@ class SharedPrefixTest(unittest.TestCase):
             for p, q in zip(a.parameters(), b.parameters()):
                 torch.testing.assert_close(q.grad, p.grad, rtol=0, atol=1e-12)
 
+    def test_tree_of_rows_of_different_lengths(self):
+        # A conversation tree: threads share beginnings and end at different lengths, one is a prefix of another.
+        from dsc_core.prefix import tree_of
+        from dsc_core.shared_prefix import tree_loss
+        for model in (llama(), qwen()):
+            V = model.config.vocab_size
+            g = torch.Generator().manual_seed(7)
+            stem = torch.randint(0, V, (9,), generator=g).tolist()
+            mid = torch.randint(0, V, (5,), generator=g).tolist()
+            rows = [stem + mid + torch.randint(0, V, (4,), generator=g).tolist(), stem + mid,
+                    stem + torch.randint(0, V, (11,), generator=g).tolist(), stem[:6], stem + mid + mid]
+            a, b = copy.deepcopy(model), copy.deepcopy(model)
+            ref = sum(torch.nn.functional.cross_entropy(a(torch.tensor([r[:-1]])).logits[0], torch.tensor(r[1:]),
+                                                        reduction="sum") for r in rows)
+            ref = ref / sum(len(r) - 1 for r in rows)
+            tree = tree_of([r[:-1] for r in rows])
+            longest = max(len(r) for r in rows) - 1
+            targets = torch.tensor([r[1:] + [-100] * (longest - len(r) + 1) for r in rows])
+            got = tree_loss(b, tree, targets, logits_budget=V * len(rows) * 3)
+            self.assertLess(len(tree.ids), sum(len(r) - 1 for r in rows))
+            torch.testing.assert_close(got, ref, rtol=0, atol=1e-12)
+            ref.backward()
+            got.backward()
+            for p, q in zip(a.parameters(), b.parameters()):
+                torch.testing.assert_close(q.grad, p.grad, rtol=0, atol=1e-12)
+
 
 if __name__ == "__main__":
     unittest.main()

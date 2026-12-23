@@ -147,17 +147,79 @@ class Adafactor:
             apply(w, block(r0, r1, reuse=True).mul_(rf[r0:r1]).mul_(cf).mul_(scale), lr, r0)
 
 
-class _SGD:
+class SGD:
+    """Plain SGD for stream_step, optionally with a per-layer step guard.
+
+    max_change None is exact plain SGD. Otherwise each update of a weight is scaled down, when needed, so that
+    RMS(step) <= max_change * max(RMS(weight), 1e-3): no layer changes by more than that fraction in one step
+    (the clipping mode of LARC, applied per weight). The gradient norm it needs is formed inside the stream: for
+    a projection from its held factors (a token-by-token Gram product when that is cheaper, else row blocks of
+    the gradient, never the whole gradient at once), for embedding rows over the touched rows (relative to those
+    rows' norm), for other parameters from their gradient. A weight updated in several pieces in one step (the
+    rows and the head of a tied embedding) is guarded per piece."""
     linear = True
+
+    def __init__(self, max_change=None):
+        if max_change is not None and not max_change > 0:
+            raise ValueError("max_change must be positive or None")
+        self.max_change = max_change
+        self.clipped = 0  # pieces scaled down so far (for monitoring)
+        self.pieces = 0
+
+
+_SGD = SGD
+
+
+def _sq(t):
+    """Sum of squares in at least fp32, in blocks (no fp32 copy of a whole bf16 matrix)."""
+    acc = torch.float64 if t.dtype == torch.float64 else torch.float32
+    flat = t.reshape(-1)
+    total = torch.zeros((), dtype=acc, device=t.device)
+    for r in range(0, flat.numel(), _BLOCK):
+        total += flat[r:r + _BLOCK].to(acc).square().sum()
+    return total
+
+
+def _sq_product(left, right, token_block=2048):
+    """||left @ right||_F^2 without forming the product when a Gram form is cheaper."""
+    acc = torch.float64 if left.dtype == torch.float64 else torch.float32
+    a, n = left.shape
+    b = right.shape[1]
+    total = torch.zeros((), dtype=acc, device=left.device)
+    if n * (a + b) < a * b:  # sum((L^T L) * (R R^T)) over token blocks
+        lt, step = left.T, max(1, min(n, token_block))
+        for i in range(0, n, step):
+            li, ri = lt[i:i + step].to(acc), right[i:i + step].to(acc)
+            for j in range(i, n, step):
+                part = (li @ lt[j:j + step].to(acc).T).mul_(ri @ right[j:j + step].to(acc).T).sum()
+                total += part if j == i else 2 * part
+        return total
+    step = max(1, _BLOCK // b)
+    for r in range(0, a, step):
+        total += (left[r:r + step].to(acc) @ right.to(acc)).square().sum()
+    return total
 
 
 @contextmanager
 def stream_step(model, lr, optimizer=None):
     """Yield step(loss): one backward pass and one optimizer update, streamed per weight.
 
-    optimizer None is exact plain SGD; an Adafactor() instance (keep it across contexts to keep its state)
+    optimizer None (or SGD()) is exact plain SGD; SGD(max_change=...) adds a per-layer step guard; an Adafactor() instance (keep it across contexts to keep its state)
     gives the factored adaptive update without storing matrix gradients."""
-    rule = optimizer if optimizer is not None else _SGD()
+    rule = optimizer if optimizer is not None else SGD()
+    cap = getattr(rule, "max_change", None) if rule.linear else None
+
+    def guard(w_sq, g_sq, numel, lr_):
+        """Factor (<= 1) that keeps RMS(lr_ * g) within cap * max(RMS(w), 1e-3)."""
+        if cap is None:
+            return 1.0
+        rule.pieces += 1
+        limit = cap * max(math.sqrt(float(w_sq) / numel), 1e-3)
+        size = lr_ * math.sqrt(float(g_sq) / numel)
+        if size <= limit:
+            return 1.0
+        rule.clipped += 1
+        return limit / size
     params = list(model.parameters())
     if not params or not all(p.requires_grad for p in params):
         raise ValueError("direct-stream needs every parameter trainable")
@@ -209,12 +271,15 @@ def stream_step(model, lr, optimizer=None):
         unique, inverse = torch.unique(ids.reshape(-1), return_inverse=True)
         total = grad.new_zeros((len(unique), grad.shape[-1]), dtype=acc)
         total.index_add_(0, inverse, grad.reshape(-1, grad.shape[-1]).to(acc))
+        step_lr = lr
+        if cap is not None:
+            step_lr = lr * guard(_sq(weight[unique]), _sq(total), total.numel(), lr)
         if weight.dtype == torch.bfloat16:
             part = torch.empty_like(weight[unique])
-            _round_into(part, weight[unique].float().add_(total, alpha=-lr), rng)
+            _round_into(part, weight[unique].float().add_(total, alpha=-step_lr), rng)
             weight[unique] = part
         else:
-            weight.index_add_(0, unique, total, alpha=-lr)
+            weight.index_add_(0, unique, total, alpha=-step_lr)
 
     @torch.no_grad()
     def flush_rule(key):
@@ -257,14 +322,22 @@ def stream_step(model, lr, optimizer=None):
             for kind, x, dy in queued[key]:
                 left, right = factors(kind, x, dy)
                 total.addmm_(left, right)
-            _sr_add_(weight, total, alpha=-lr, generator=rng)
-        else:
-            for kind, x, dy in queued[key]:
-                left, right = factors(kind, x, dy)
+            step_lr = lr if cap is None else lr * guard(_sq(weight), _sq(total), weight.numel(), lr)
+            _sr_add_(weight, total, alpha=-step_lr, generator=rng)
+        elif queued[key]:
+            pairs = [factors(kind, x, dy) for kind, x, dy in queued[key]]
+            step_lr = lr
+            if cap is not None:
+                if len(pairs) == 1:
+                    g_sq = _sq_product(*pairs[0])
+                else:  # sum of products = one product of the factors joined along tokens
+                    g_sq = _sq_product(torch.cat([l for l, _ in pairs], 1), torch.cat([r for _, r in pairs], 0))
+                step_lr = lr * guard(_sq(weight), g_sq, weight.numel(), lr)
+            for left, right in pairs:
                 if weight.dtype == torch.bfloat16:
-                    _sr_addmm_(weight, left, right, alpha=-lr, generator=rng)
+                    _sr_addmm_(weight, left, right, alpha=-step_lr, generator=rng)
                 else:
-                    weight.addmm_(left, right, alpha=-lr)
+                    weight.addmm_(left, right, alpha=-step_lr)
         queued[key].clear()
         for ids, grad in rows[key]:
             add_rows(weight, ids, grad)
@@ -342,7 +415,8 @@ def stream_step(model, lr, optimizer=None):
     @torch.no_grad()
     def in_backward(p):
         if rule.linear:
-            _sr_add_(p, p.grad, alpha=-lr, generator=rng)
+            step_lr = lr if cap is None else lr * guard(_sq(p), _sq(p.grad), p.numel(), lr)
+            _sr_add_(p, p.grad, alpha=-step_lr, generator=rng)
         else:
             rule.vector(p, p.grad, lr, apply)
         p.grad = None

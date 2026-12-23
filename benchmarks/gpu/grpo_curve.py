@@ -6,7 +6,8 @@ dsc_core.shared_prefix.batch_logprobs call, so the streamed runs hold no weight-
 and the same sampling seed; only the update differs:
 
   adamw      torch AdamW (fused), weight gradients stored
-  sgd        dsc_core.stream.stream_step: exact SGD inside the backward pass, no weight gradient stored
+  sgd        dsc_core.stream.stream_step: exact SGD inside the backward pass, no weight gradient stored;
+             sgd:lr@c adds SGD(max_change=c), the per-layer step guard
   adafactor  the same with dsc_core.stream.Adafactor (no momentum)
 
 On-policy GRPO without a KL term: per prompt, 8 sampled completions, advantage = (reward - group mean) / group
@@ -27,7 +28,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from dsc_core.shared_prefix import batch_logprobs  # noqa: E402
-from dsc_core.stream import Adafactor, stream_step  # noqa: E402
+from dsc_core.stream import SGD, Adafactor, stream_step  # noqa: E402
 
 NUM = re.compile(r"-?\d[\d,]*")
 
@@ -90,7 +91,7 @@ def accuracy(task, model, items, max_new):
     return hits / len(items)
 
 
-def run(args, method, lr, log):
+def run(args, method, lr, log, cap=None):
     from transformers import AutoModelForCausalLM, AutoTokenizer
     dev = "cuda"
     tok = AutoTokenizer.from_pretrained(args.model)
@@ -102,10 +103,10 @@ def run(args, method, lr, log):
     held_out = problems(10_000, args.eval_n, exclude=train)  # never seen in training
     opt = torch.optim.AdamW(model.parameters(), lr=lr, betas=(0.9, 0.99), weight_decay=0.0, fused=True) \
         if method == "adamw" else None
-    ada = Adafactor() if method == "adafactor" else None
+    ada = Adafactor() if method == "adafactor" else (SGD(max_change=cap) if cap else None)
     torch.manual_seed(args.seed)
     torch.cuda.reset_peak_memory_stats()
-    base = dict(method=method, lr=lr, model=args.model, prompts=args.prompts, group=args.group, seed=args.seed)
+    base = dict(method=method, lr=lr, max_change=cap, model=args.model, prompts=args.prompts, group=args.group, seed=args.seed)
     acc = accuracy(task, model, held_out, args.max_new)
     log(dict(base, step=0, eval_acc=acc))
     window, times = [], []
@@ -149,7 +150,8 @@ def run(args, method, lr, log):
             log(dict(base, step=step, eval_acc=acc, train_reward=sum(window) / len(window),
                      sample_s=round(sum(a for a, _ in times) / len(times), 3),
                      update_s=round(sum(b for _, b in times) / len(times), 3),
-                     peak_bytes=torch.cuda.max_memory_allocated()))
+                     peak_bytes=torch.cuda.max_memory_allocated(),
+                     clipped=(round(ada.clipped / max(ada.pieces, 1), 4) if cap else None)))
             window, times = [], []
     del model, opt
     torch.cuda.empty_cache()
@@ -158,7 +160,8 @@ def run(args, method, lr, log):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default="Qwen/Qwen2.5-0.5B-Instruct")
-    p.add_argument("--runs", nargs="+", required=True, help="method:lr, method in adamw, sgd, adafactor")
+    p.add_argument("--runs", nargs="+", required=True,
+                   help="method:lr, method in adamw, sgd, adafactor; sgd:lr@max_change adds the step guard")
     p.add_argument("--steps", type=int, default=500)
     p.add_argument("--prompts", type=int, default=4)
     p.add_argument("--group", type=int, default=8)
@@ -180,9 +183,11 @@ def main():
                 f.write(("R " if path == a.mirror else "") + line + "\n")
     log(info)
     for spec in a.runs:
-        method, lr = spec.split(":")
+        method, rest = spec.split(":")
+        lr, _, cap = rest.partition("@")
         assert method in ("adamw", "sgd", "adafactor"), method
-        run(a, method, float(lr), log)
+        assert not cap or method == "sgd", spec
+        run(a, method, float(lr), log, float(cap) if cap else None)
 
 
 if __name__ == "__main__":

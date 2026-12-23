@@ -161,11 +161,16 @@ def separate_logprobs(model, prompt, completions):
 
 
 def tree_loss(model, tree, targets, logits_budget=1 << 25):
-    """Mean next-token loss of the rows of a prefix tree (dsc_core.prefix.plan) for any HF decoder: every
-    distinct prefix runs once, each node attends to its ancestors, positions restart on every path."""
+    """Mean next-token loss of the rows of a prefix tree (dsc_core.prefix.plan or tree_of) for any HF decoder:
+    every distinct prefix runs once, each node attends to its ancestors, positions restart on every path. Rows of
+    different lengths: targets right-padded with -100 (ignored, not counted in the mean)."""
     dev = model.get_input_embeddings().weight.device
     size = len(tree.ids)
-    paths = torch.tensor(tree.paths, dtype=torch.long, device=dev)
+    longest = max(map(len, tree.paths))
+    # A shorter path is padded with its last node: its padded targets are -100, and the padding never widens
+    # what a node may attend to (only columns <= the node's own index are allowed).
+    paths = torch.tensor([path + path[-1:] * (longest - len(path)) for path in tree.paths], dtype=torch.long,
+                         device=dev)
     # A node's first path lists all its ancestors; later entries of that path have larger indices.
     columns = paths[tree.owners]
     allowed = torch.zeros(size, size, dtype=torch.bool, device=dev)
@@ -184,7 +189,7 @@ def tree_loss(model, tree, targets, logits_budget=1 << 25):
         return F.cross_entropy(_wide(head(hh)).flatten(0, 1), tt.flatten(), reduction="sum")
     total = sum(checkpoint(piece, h[paths[:, s:s + chunk]], targets[:, s:s + chunk], use_reentrant=False)
                 for s in range(0, length, chunk))
-    return total / targets.numel()
+    return total / (targets != -100).sum()
 
 
 def model_limit(model):
