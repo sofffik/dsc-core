@@ -2,7 +2,7 @@
 
 **DSC Core is a PyTorch library for full fine-tuning and GRPO-style RL of Hugging Face decoder models in little GPU
 memory: it runs a shared prompt once for all sampled completions and updates the weights during the backward pass
-without storing gradients, with the exact plain SGD and `transformers` Adafactor updates.**
+without storing gradients, with the same update as plain SGD and `transformers` Adafactor (equal to 1e-11 in fp64).**
 
 [![Tests](https://github.com/sofffik/dsc-core/actions/workflows/tests.yml/badge.svg)](https://github.com/sofffik/dsc-core/actions/workflows/tests.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
