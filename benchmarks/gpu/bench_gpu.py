@@ -302,9 +302,10 @@ def make_update(name, model, lr):
             dsc(loss)
             return loss.detach(), pos
         return step, stack
-    if name == "dsc_stream_adafactor":
-        from dsc_core.stream import Adafactor, stream_step
-        dsc = stack.enter_context(stream_step(model, lr, Adafactor()))
+    if name in ("dsc_stream_adafactor", "dsc_stream_guard"):
+        from dsc_core.stream import SGD, Adafactor, stream_step
+        rule = Adafactor() if name == "dsc_stream_adafactor" else SGD(max_change=3e-5)
+        dsc = stack.enter_context(stream_step(model, lr, rule))
 
         def step(loss_fn, tokens):
             loss, pos = loss_fn(model, tokens)
@@ -346,7 +347,7 @@ def make_update(name, model, lr):
 
 UPDATE_METHODS = ["torch_sgd", "dsc_inbackward", "dsc_direct", "dsc_stream", "dsc_auto", "lomo", "optimi_sgd",
                   "torch_adamw", "torch_adamw_amp", "dsc_adamw", "optimi_adamw",
-                  "hf_adafactor", "adalomo", "dsc_stream_adafactor"]
+                  "hf_adafactor", "adalomo", "dsc_stream_adafactor", "dsc_stream_guard"]
 INPUT_METHODS = {"all_rows": plain_loss, "torch_unique": unique_loss, "dsc_grouped": dsc_loss("grouped"),
                  "dsc_adaptive": dsc_loss("adaptive"), "plain_prefix": prefix_loss,
                  "dsc_prefix": dsc_loss("prefix")}

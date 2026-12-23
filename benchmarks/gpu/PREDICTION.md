@@ -251,4 +251,6 @@ bf16, checkpointing, prompt 2,048 + 8 x 256, one sequence per micro-batch, one o
     same update with the shared prompt.
 74. Decision: the README headline becomes compute and memory against micro-batch 1 (no "out of memory" claim for
     a trainer that accumulates); the one-batch column is renamed "8 sequences in one batch".
+75. (added 2026-12-23 12:02, after H3, before job M) `direct-stream` with the guard (`SGD(max_change=3e-5)`, bf16, shared prompt)
+    peaks within 0.05 GB of plain `direct-stream` (1.76 GB) and its step is at most 20 % slower.
 
