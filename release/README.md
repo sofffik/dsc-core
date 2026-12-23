@@ -24,7 +24,7 @@ dsc-core train dsc_core/model.py dsc_core/scoring.py dsc_core/review.py dsc_core
 python -m dsc_core.torch_backend --device cpu train dsc_core/model.py dsc_core/scoring.py dsc_core/review.py dsc_core/training.py --steps 120 --seed 42 --method auto -o new-transformer.npz
 ```
 
-[Application guide](../docs/DSC-Core-0.2-Guide.pdf) · [Compare eight methods in Colab](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Controls.ipynb) · [Measurements](../benchmarks/README.md) · [Licence](../LICENSE.md)
+[Application guide](../docs/DSC-Core-0.2-Guide.pdf) · [Compare eight methods in Colab](https://colab.research.google.com/github/sofffik/dsc-core/blob/main/examples/DSC-Core-Controls.ipynb) · [Measurements](../benchmarks/README.md) · [Licence](../LICENSE)
 
 The Transformer command above reproduces the original method. Use `--method adaptive` for the optional 0.2.2 training path. The 0.2.1 [four-method comparison](../examples/DSC-Core-Speed.ipynb) and 0.2.2 [PyTorch controls](../examples/DSC-Core-Controls.ipynb) require a CUDA runtime. See [results and limits](../benchmarks/CONTROLS.md). Older wheels remain available for comparison.
 

@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "DSC Core: full fine-tuning and RL for Hugging Face decoders in little GPU memory"
+authors:
+  - given-names: Sofia
+    family-names: Budman
+version: 0.10.0
+license: Apache-2.0
+repository-code: "https://github.com/sofffik/dsc-core"
+url: "https://github.com/sofffik/dsc-core"
+abstract: >-
+  DSC Core runs a shared prompt once for all sampled completions and updates
+  weights inside the backward pass without storing gradients (plain SGD,
+  guarded SGD and streamed Adafactor), for full fine-tuning and GRPO-style RL
+  of Hugging Face decoder models on small GPUs.
+keywords:
+  - llm
+  - fine-tuning
+  - grpo
+  - reinforcement-learning
+  - memory-efficient-training
+  - pytorch
+  - transformers
+  - prefix-sharing
+  - adafactor
