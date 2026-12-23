@@ -237,6 +237,29 @@ two more sessions with the methods in alternating order; all three sessions are 
   product of the input and output gradients). A cheaper norm (for example a sketch) is the next thing to try if
   the guard is used for speed.
 
+### Splitting the gain, and larger micro-batches (job M2, predictions 76-79, same [raw](results/laptop-rtx4050-grpo-microbatch.jsonl))
+
+QA asked which part of the 3.38 -> 1.76 GiB gain comes from the shared prompt and which from streaming, and whether
+the usual trainer's time gap is just micro-batch 1. One session, `torch` SGD bf16 unless named, step = median of
+steps 2-4; the shared rows ran twice (before and after the micro-batch rows).
+
+| Layout | Peak | Step |
+| --- | --- | --- |
+| 1 sequence per micro-batch | 3.38 GiB | 16.32 s |
+| 2 sequences per micro-batch | 4.61 GiB | 16.52 s |
+| 4 sequences per micro-batch | out of memory | - |
+| shared prompt, gradients stored | 2.24 GiB | 1.52, 1.36 s |
+| shared prompt, `direct-stream` (no stored gradients) | 1.76 GiB | 1.79, 1.82 s |
+
+- 76 (`torch` SGD with the shared prompt at 2.1-2.4 GiB): **passes**, 2.24 GiB. The gain splits into 1.14 GiB from
+  running the prompt once and 0.48 GiB from streaming. Streaming costs 20-30 % step time against `torch` SGD here.
+- 77 (micro-batch 2: +0.3-0.7 GiB, 0.55-0.75x the time): **fails**: +1.23 GiB and no faster (16.52 vs 16.32 s).
+- 78 (micro-batch 4: +1.0-2.0 GiB or out of memory, 0.4-0.6x the time): out of memory, so the time part is untested.
+  The time gap of about 11x (16.3 s vs 1.4-1.5 s for the same `torch` SGD) is 4.5x from positions; the rest is not
+  the micro-batch size, and where it comes from (attention path for 2,304-token sequences, per-pass overhead) was
+  not measured.
+- 79 (decision): done: the README states both parts of the memory gain and the time split.
+
 ### Conversation trees, prefix tree vs separate threads (job T, predictions 66-70, [raw](results/laptop-rtx4050-tree-oasst.jsonl))
 
 300 English OASST1 conversations with more than one thread (1,716 threads, 550,265 tokens with the Qwen tokenizer;

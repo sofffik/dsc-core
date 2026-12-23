@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "benchmarks/gpu/results/laptop-rtx4050-grpo.jsonl"
 MB1 = ROOT / "benchmarks/gpu/results/laptop-rtx4050-grpo-microbatch.jsonl"
 CARD = 6.0  # GiB, RTX 4050 Laptop
-ROWS = [("torch_adamw_bf16", "AdamW", False), ("adalomo_bf16", "AdaLomo", False), ("lomo_bf16", "LOMO", False),
+ROWS = [("torch_adamw_bf16", "AdamW", False), ("torch_sgd_bf16", "SGD", False), ("adalomo_bf16", "AdaLomo", False),
+        ("lomo_bf16", "LOMO", False),
         ("dsc_stream_adafactor_bf16", "Streamed Adafactor", True), ("dsc_stream_bf16", "direct-stream SGD", True)]
 USUAL = [("torch_adamw_bf16", "AdamW"), ("torch_sgd_bf16", "SGD")]
 THEMES = {  # GitHub neutrals; accent and critical are validated slots (dataviz palette check, both surfaces)
@@ -36,6 +37,8 @@ def load():
         r = json.loads(line)
         if r.get("layout") == "separate_mb1":
             runs[("separate_mb1", r["method"])] = r["peak_bytes"] / 2 ** 30
+        elif r.get("layout") == "shared" and "peak_bytes" in r:
+            runs.setdefault(("shared", r["method"]), r["peak_bytes"] / 2 ** 30)
     return runs
 
 
@@ -107,7 +110,7 @@ def svg(runs, c):
             f'font-family="{FONT}" role="img" aria-label="Peak GPU memory of one GRPO step, in GiB. Usual trainer, '
             f'one sequence per micro-batch with gradients accumulated: AdamW '
             f'{runs[("separate_mb1", "torch_adamw_bf16")]:.2f}, SGD {sgd:.2f}. With the DSC Core shared prompt: '
-            f'AdamW {runs[("shared", "torch_adamw_bf16")]:.2f}, AdaLomo {runs[("shared", "adalomo_bf16")]:.2f}, '
+            f'AdamW {runs[("shared", "torch_adamw_bf16")]:.2f}, SGD {runs[("shared", "torch_sgd_bf16")]:.2f}, AdaLomo {runs[("shared", "adalomo_bf16")]:.2f}, '
             f'LOMO {runs[("shared", "lomo_bf16")]:.2f}, streamed Adafactor '
             f'{runs[("shared", "dsc_stream_adafactor_bf16")]:.2f}, direct-stream SGD {best:.2f}.">')
     return "\n".join([head, *o, "</svg>", ""])

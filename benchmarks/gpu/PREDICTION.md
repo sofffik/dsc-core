@@ -254,3 +254,17 @@ bf16, checkpointing, prompt 2,048 + 8 x 256, one sequence per micro-batch, one o
 75. (added 2026-12-23 12:02, after H3, before job M) `direct-stream` with the guard (`SGD(max_change=3e-5)`, bf16, shared prompt)
     peaks within 0.05 GB of plain `direct-stream` (1.76 GB) and its step is at most 20 % slower.
 
+
+## Job M2: split the memory gain, and larger micro-batches (laptop RTX 4050, written 2026-12-23 14:56, after QA re-check 3)
+
+Same shape as job M, memory in GiB, step = median of steps 2-4. Runs: `torch` SGD bf16 with the shared prompt
+(prompt once, gradients stored); `torch` SGD bf16 with 2 and 4 sequences per micro-batch; `direct-stream` and
+micro-batch 1 again as same-session references.
+
+76. `torch` SGD with the shared prompt peaks at 2.1-2.4 GiB (shared AdamW 4.10 minus its two bf16 moments, 1.84).
+    So of the 3.38 -> 1.76 GiB gain, prompt sharing gives 1.0-1.3 GiB and streaming (no stored gradients) 0.3-0.6.
+77. Micro-batch 2: peak 0.3-0.7 GiB above micro-batch 1, step 0.55-0.75x of micro-batch 1's.
+78. Micro-batch 4: peak 1.0-2.0 GiB above micro-batch 1 (may run out of memory), step 0.4-0.6x of micro-batch 1's.
+    The time ratio to `direct-stream` with the shared prompt then stays above the 4.5x that positions alone explain.
+79. Decision: README states both steps of the memory gain, and the time gap against the fastest micro-batch that
+    fits instead of micro-batch 1.

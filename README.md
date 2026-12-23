@@ -37,7 +37,7 @@ RTX 4050 Laptop (6 GiB). Peak memory in GiB and time per step, one optimizer ste
 | Optimizer | Usual trainer: 8 micro-batches of 1 sequence, gradients accumulated | Shared prompt (DSC Core) |
 | --- | --- | --- |
 | `torch` AdamW (fused) | 5.23 GiB, 24.9 s | 4.10 GiB, 1.43 s |
-| `torch` SGD (fused) | 3.38 GiB, 16.7 s | - |
+| `torch` SGD (fused) | 3.38 GiB, 16.3-16.7 s (2 per micro-batch: 4.61 GiB, 16.5 s) | 2.24 GiB, 1.36-1.52 s |
 | AdaLomo | cannot accumulate (updates inside backward) | 2.47 GiB, 1.88 s |
 | LOMO | cannot accumulate (updates inside backward) | 1.96 GiB, 1.41 s |
 | **`direct-stream` SGD** | - | **1.76 GiB**, 1.78 s |
@@ -45,10 +45,15 @@ RTX 4050 Laptop (6 GiB). Peak memory in GiB and time per step, one optimizer ste
 | **streamed Adafactor** | - | **1.79 GiB**, 2.51 s |
 
 For RL training use streamed Adafactor (1.79 GiB) or guarded SGD (1.76 GiB): plain `direct-stream` SGD collapses
-in GRPO (below). For the same SGD update the shared prompt with `direct-stream` needs 1.9x less memory and about
-9x less time than the usual trainer, which runs 18,432 positions against 4,096. Putting all 8 sequences into one batch instead runs
-out of the card's memory with every optimizer tested. Times are from one laptop and indicative; the LOMO and
-AdaLomo rows come from an earlier session on the same card.
+in GRPO (below). For the same SGD update the two parts split the gain this way: running the prompt once takes
+the usual trainer from 3.38 to 2.24 GiB and from about 16.5 s to 1.4 s a step (TRL, verl and Unsloth also share
+prompts); streaming the update without storing gradients takes it on to 1.76 GiB and costs 20-30 % step time
+(1.8 s). Of the 11x time gap, 4.5x is the positions run (18,432 against 4,096); two sequences per micro-batch are no
+faster than one and four do not fit, so the rest is not micro-batching, and its cause was not measured. Putting all 8 sequences into one batch runs out of the
+card's memory with every optimizer tested. Times are from one laptop and indicative: a step time is the
+median of steps 2-4 (step 1 is warm-up); of the three sessions in the micro-batch raw file the first ran slower for
+every method (Adafactor 6.35 s, guard 3.53 s) and is left out here, the ranges show the two later sessions. The LOMO
+and AdaLomo rows come from an earlier session on the same card.
 
 The Qwen2.5-1.5B shape (3.1 GB of weights) also trains on the same card with the shared prompt:
 
@@ -154,7 +159,7 @@ card, not across cards.
 
 | Claim | Setting | Device |
 | --- | --- | --- |
-| Shared prompt + `direct-stream`: 1.76 GiB and 1.78 s vs 3.38 GiB and 16.7 s for the same SGD update with one sequence per micro-batch | GRPO step above | RTX 4050, 6 GB |
+| Same SGD update: one sequence per micro-batch 3.38 GiB, 16.5 s; shared prompt 2.24 GiB, 1.4 s; shared prompt + `direct-stream` 1.76 GiB, 1.8 s | GRPO step above | RTX 4050, 6 GB |
 | `direct-stream` bf16: 1.60 GiB vs 2.00 GiB for LOMO bf16, 0.37 s vs 0.60 s per step | GPT-2 large, 1 x 128 tokens, checkpointing | RTX 4050 |
 | Streamed Adafactor bf16: 1.75 GiB vs 2.25 GiB for AdaLomo, 3.97 GiB for `transformers` Adafactor | same | RTX 4050 |
 | `direct-stream` and streamed Adafactor are the same updates as plain SGD / `transformers` Adafactor | max difference below 1e-11, fp64 | CPU tests |

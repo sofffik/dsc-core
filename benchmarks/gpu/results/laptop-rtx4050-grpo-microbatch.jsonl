@@ -19,3 +19,13 @@
 {"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
 {"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_bf16", "weights_bytes": 996321792, "step_s": 1.7766606999794021, "peak_bytes": 1889346048, "loss": -2.8922107219696045}
 {"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "torch_adamw_bf16", "weights_bytes": 1013105152, "step_s": 1.4332499000011012, "peak_bytes": 4396102144, "loss": -2.8917460441589355}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "torch_sgd_bf16", "weights_bytes": 996321792, "step_s": 1.5219588000327349, "peak_bytes": 2408806400, "loss": -2.8922958374023438}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_bf16", "weights_bytes": 1013105152, "step_s": 1.7916748999850824, "peak_bytes": 1889061376, "loss": -2.8926215171813965}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "separate_mb1", "method": "torch_sgd_bf16", "weights_bytes": 996321792, "step_s": 16.324383300030604, "peak_bytes": 3630313472, "loss": -2.8922104835510254}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "separate_mb2", "method": "torch_sgd_bf16", "weights_bytes": 1014440960, "step_s": 16.516903699957766, "peak_bytes": 4952240128, "loss": -2.8922953605651855}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "separate_mb4", "method": "torch_sgd_bf16", "weights_bytes": 1014440960, "oom": true}
+{"gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "total_bytes": 6438780928, "torch": "2.5.1+cu121", "cuda": "12.1", "cudnn": 90100}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "dsc_stream_bf16", "weights_bytes": 996321792, "step_s": 1.8218433000147343, "peak_bytes": 1889346048, "loss": -2.8918795585632324}
+{"size": "0.5B", "prompt": 2048, "group": 8, "completion": 256, "layout": "shared", "method": "torch_sgd_bf16", "weights_bytes": 1013105152, "step_s": 1.3576616999926046, "peak_bytes": 2407861760, "loss": -2.8923048973083496}

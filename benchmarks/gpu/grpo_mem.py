@@ -1,11 +1,12 @@
 """GRPO-shaped training step: one prompt of P tokens, K completions of C tokens, loss -(advantage * log-prob).
 
-Layouts: `separate` (K sequences of P + C tokens in one batch), `separate_mb1` (one sequence per micro-batch with
-gradient accumulation, the memory floor of a trainer that does not share the prompt) and `shared` (dsc_core.shared_prefix: the
+Layouts: `separate` (K sequences of P + C tokens in one batch), `separate_mbN` (N sequences per micro-batch with
+gradient accumulation; N = 1 is the memory floor of a trainer that does not share the prompt) and `shared` (dsc_core.shared_prefix: the
 prompt runs once); a `_cpu` suffix keeps every tensor saved for backward in pinned CPU memory
 (torch.autograd.graph.save_on_cpu: with checkpointing, the layer inputs). Optimizers from bench_gpu.make_update; `_bf16` = bfloat16 weights without an fp32 copy.
 Models are built from the published Qwen2.5 configurations with random weights (memory and time do not depend on
 the values; nothing is downloaded). Gradient checkpointing (non-reentrant) is on for every run.
+Step time is the median of the steps after the first (the first is warm-up).
 """
 import argparse
 import gc
@@ -60,19 +61,20 @@ def run(size, P, K, C, layout, method, steps=4, lr=1e-6):
         model.train()
         r["weights_bytes"] = torch.cuda.memory_allocated()
         torch.cuda.reset_peak_memory_stats()
-        if layout == "separate_mb1":
-            # The usual trainer's memory floor: one sequence per micro-batch, gradients accumulated over the K
-            # sequences, one optimizer step. Only for updates that keep gradients (fused LOMO-style updates
-            # cannot accumulate).
+        if layout.startswith("separate_mb"):
+            # The usual trainer: n sequences per micro-batch (separate_mb1 = its memory floor), gradients
+            # accumulated over the K sequences, one optimizer step. Only for updates that keep gradients (fused
+            # LOMO-style updates cannot accumulate).
+            n = int(layout.removeprefix("separate_mb"))
             name = method.removesuffix("_bf16")
-            if name not in ("torch_adamw", "torch_sgd"):
-                raise ValueError("separate_mb1 needs torch_adamw or torch_sgd")
+            if name not in ("torch_adamw", "torch_sgd") or K % n:
+                raise ValueError("separate_mbN needs torch_adamw or torch_sgd and N dividing the group")
             opt = (torch.optim.AdamW(model.parameters(), lr=lr, fused=True) if name == "torch_adamw"
                    else torch.optim.SGD(model.parameters(), lr=lr, fused=True))
 
             def step(loss_fn, _tokens):
                 total = 0.0
-                for k in range(K):
+                for k in range(0, K, n):
                     loss, _ = loss_fn(model, k)
                     loss.backward()
                     total += loss.detach()
@@ -93,8 +95,9 @@ def run(size, P, K, C, layout, method, steps=4, lr=1e-6):
             adv = torch.randn(K, generator=gen).cuda()
 
             def loss_fn(m, k):
-                if layout == "separate_mb1":  # sequence k alone; the K losses sum to the batch loss
-                    return -(adv[k] * fn(m, prompt, comps[k:k + 1])).mean() / K, C
+                if layout.startswith("separate_mb"):  # sequences k..k+n-1; the micro-batch losses sum to the batch loss
+                    n = int(layout.removeprefix("separate_mb"))
+                    return -(adv[k:k + n, None] * fn(m, prompt, comps[k:k + n])).mean() * n / K, n * C
                 with saved():
                     return -(adv[:, None] * fn(m, prompt, comps)).mean(), K * C
             torch.cuda.synchronize(); t0 = time.perf_counter()
