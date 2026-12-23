@@ -1,0 +1,13 @@
+{"dataset": "oasst1", "built_groups": 1999, "license": "apache-2.0", "note": "trees with >1 thread only"}
+{"dataset": "oasst1", "cap": 2048, "groups": 1999, "samples": 11665, "tokens": 4360642, "distinct": 2843857, "repeated": 0.34783524994714077, "license": "apache-2.0", "note": "trees with >1 thread only"}
+{"dataset": "oasst1", "cap": 4096, "groups": 1999, "samples": 11665, "tokens": 4389994, "distinct": 2869058, "repeated": 0.3464551432188746, "license": "apache-2.0", "note": "trees with >1 thread only"}
+{"dataset": "oasst1", "cap": 8192, "groups": 1999, "samples": 11665, "tokens": 4397752, "distinct": 2876816, "repeated": 0.34584396755433233, "license": "apache-2.0", "note": "trees with >1 thread only"}
+{"dataset": "ultrafeedback", "built_groups": 2000, "license": "mit"}
+{"dataset": "ultrafeedback", "cap": 2048, "groups": 2000, "samples": 8000, "tokens": 3962906, "distinct": 3222720, "repeated": 0.1867785912661062, "license": "mit"}
+{"dataset": "ultrafeedback", "cap": 4096, "groups": 2000, "samples": 8000, "tokens": 3970112, "distinct": 3229900, "repeated": 0.18644612544935757, "license": "mit"}
+{"dataset": "ultrafeedback", "cap": 8192, "groups": 2000, "samples": 8000, "tokens": 3970112, "distinct": 3229900, "repeated": 0.18644612544935757, "license": "mit"}
+{"dataset": "SWE-Gym/OpenHands-SFT-Trajectories", "built_groups": 491, "license": "mit", "calls_extend_previous": "9139/9139"}
+{"dataset": "SWE-Gym/OpenHands-SFT-Trajectories", "cap": 2048, "groups": 491, "samples": 9630, "tokens": 19650281, "distinct": 1006018, "repeated": 0.9488038873337231, "license": "mit", "calls_extend_previous": "9139/9139"}
+{"dataset": "SWE-Gym/OpenHands-SFT-Trajectories", "cap": 4096, "groups": 491, "samples": 9630, "tokens": 37228167, "distinct": 2011941, "repeated": 0.9459564850453153, "license": "mit", "calls_extend_previous": "9139/9139"}
+{"dataset": "SWE-Gym/OpenHands-SFT-Trajectories", "cap": 8192, "groups": 491, "samples": 9630, "tokens": 69200011, "distinct": 3968205, "repeated": 0.9426560062252013, "license": "mit", "calls_extend_previous": "9139/9139"}
+{"dataset": "nebius/SWE-agent-trajectories", "built_groups": 0, "license": "cc-by-4.0", "calls_extend_previous": "0/0"}

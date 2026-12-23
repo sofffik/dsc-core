@@ -151,6 +151,22 @@ One seed on 300 problems: about +-3 points of noise per value.
   prediction 58).
 - 57 (decision): the README recommends streamed Adafactor for RL fine-tuning; SGD stays the memory floor.
 
+### GRPO curves for SGD at smaller learning rates (job H2, predictions 58-60, same [raw](results/t4-grpo-curve.jsonl))
+
+| `direct-stream` SGD lr | Step 0 | 50 | 100 | 200 | 250 | 300 | 500 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1e-4 | 38 % | 52 % | 33 % | 51 % | 51 % | **0 %** | 0 % |
+| 3e-4 | 38 % | 28 % | 14 % | 0 % | 0 % | 0 % | 0 % |
+| 1e-3, 3e-3 | 38 % | 0-1 % | 0 % | 0 % | 0 % | 0 % | 0 % |
+
+- 58 (at least one lr does not collapse): **fails**: every lr collapses; 1e-4 reaches AdamW's level (52 % at step 50,
+  51 % at 250) and then falls to 0 % between steps 250 and 300.
+- 59 (best SGD ends 5-15 points below AdamW): **fails**, it ends at 0 %.
+- 60 (decision): plain SGD is not usable for GRPO without a guard against large steps. The guard has to work inside
+  the stream: LOMO's global norm clipping needs a second backward; a per-layer norm limit is known when each
+  layer's gradient is formed. Not built yet. Streamed Adafactor stays the default; it is RMS-normalised and its
+  update clipping is exactly such a per-layer guard, which is why it did not collapse.
+
 ### bfloat16 weights without an fp32 copy ([raw](results/laptop-rtx4050-memory-bf16.jsonl))
 
 `direct-stream` keeps bfloat16 weights and rounds every update stochastically (unbiased; own random generator,
@@ -233,3 +249,129 @@ The job hit its 1.5 h limit: seed 2 has AdamW only, so 2 seeds for the compariso
 
 Verdict: from scratch DSC Light gives about 1 % at equal time over AdamW; Muon (published, Jordan et al. 2024)
 gives 4-5 % on the same runs. DSC Light does not reach the bar, so this package does not lead with it.
+
+### Full fine-tuning of real open models on a 16 GB card (job G, predictions 36-39, [raw](results/t4-cloud-mem.jsonl))
+
+Qwen2.5 base models, 4 x 1024 tokens, gradient checkpointing, chunked loss, one step after warm-up; peak GB, OOM =
+out of memory. T4 has no bfloat16 tensor cores, so bf16 step times are not representative; memory is.
+
+| Update | 0.5B | 1.5B | 3B |
+| --- | --- | --- | --- |
+| `torch` SGD fp32 | 4.60 | 13.43 | OOM |
+| `torch` AdamW fp32 | 8.55 | OOM | OOM |
+| `torch` SGD bf16 | 3.04 | 7.17 | 13.75 |
+| `torch` AdamW bf16 | 5.03 | 13.34 | OOM |
+| Optimi SGD bf16 (Kahan) | 3.48 | 8.03 | OOM |
+| Optimi AdamW bf16 (Kahan) | 5.47 | OOM | OOM |
+| HF Adafactor bf16 | 4.19 | 9.95 | OOM |
+| LOMO bf16 | 2.49 | 4.97 | 8.86 |
+| AdaLomo bf16 | 2.65 | 5.91 | 10.05 |
+| `direct-stream` SGD fp32 | 3.36 | 8.34 | OOM |
+| **`direct-stream` SGD bf16** | **2.22** | **4.41** | **8.17** |
+| **streamed Adafactor bf16** | 2.49 | 4.88 | 8.80 |
+
+- 36 (fp32 torch SGD fits 0.5B and 1.5B, not 3B; fp32 AdamW only 0.5B): **passes**.
+- 37 (bf16 AdamW fits 1.5B, not 3B; Optimi AdamW bf16 fits 1.5B): torch part **passes**; Optimi AdamW bf16 at 1.5B
+  **fails** (OOM; its Kahan buffers add a weight-sized copy).
+- 38 (`direct-stream` bf16 fits 3B at 7-8 GB, 0.1-0.5 GB below LOMO bf16; fp32 fits 3B at 13-14 GB): bf16 **passes**
+  at 8.17 GB, 0.69 GB below LOMO; fp32 at 3B **fails** (OOM).
+- Not predicted: streamed Adafactor bf16 trains the 3B model in 8.80 GB, where HF Adafactor does not fit and AdaLomo
+  needs 10.05 GB.
+
+### bfloat16 weights: quality of the rounding (job F, prediction 35, [raw](results/t4-bf16-quality.jsonl))
+
+Real GPT-2 small, WikiText-103, 4 x 512 tokens, 200 SGD steps, held-out loss, mean of 2 seeds; gap to fp32 SGD.
+
+| Update | lr 1e-3 | gap | lr 1e-4 | gap | Peak |
+| --- | --- | --- | --- | --- | --- |
+| `torch` SGD fp32 | 3.3886 | | 3.4533 | | 3.94 GB |
+| `direct-stream` fp32 | 3.3886 | 0 (identical) | 3.4533 | 0 (identical) | 3.95 GB |
+| `direct-stream` bf16, stochastic rounding | 3.4253 | +1.08 % | 3.4755 | +0.64 % | 3.31 GB |
+| Optimi SGD bf16, Kahan summation | 3.4143 | +0.76 % | 3.4717 | +0.53 % | 3.57 GB |
+| LOMO bf16 | 3.4700 | +2.40 % | 3.5627 | +3.17 % | 3.31 GB |
+| `torch` SGD bf16 (round to nearest) | 3.4700 | +2.40 % | 3.5627 | +3.17 % | 3.31 GB |
+
+- 35 (stochastic rounding within 0.5 % of fp32; LOMO / nearest clearly worse at 1e-4, close at 1e-3): **fails on the
+  bound**: stochastic rounding is 0.6-1.1 % behind fp32 and 0.1-0.3 % behind Kahan summation, which costs 0.26 GB
+  more. Round to nearest (LOMO bf16 gives the same numbers) is 2.4-3.2 % behind at both rates, so "close at 1e-3" also
+  fails. Choice: bf16 with stochastic rounding is a memory/quality trade-off, not free; for quality use Kahan.
+
+### Muon and SOAP fine-tuning pretrained GPT-2 small (job D, predictions 14-15, [raw](results/t4-finetune-muon-soap.jsonl))
+
+Same setting as the AdamW vs DSC Light table above (8 x 512 tokens, 150 steps, 3 seeds); AdamW numbers from that
+job (same card type and code, a different session). Best lr of each method, held-out loss.
+
+| Seed | AdamW 1e-4 | Muon 1e-3 | SOAP 3e-4 |
+| --- | --- | --- | --- |
+| 0 | 3.1393 | 3.1414 (+0.07 %) | 3.1395 (+0.01 %) |
+| 1 | 3.1309 | 3.1333 (+0.08 %) | 3.1285 (-0.08 %) |
+| 2 | 3.1235 | 3.1262 (+0.09 %) | 3.1194 (-0.13 %) |
+| Step | 1.215 s | 1.61 s | 1.80 s (+44 s of basis updates) |
+
+- 14 (Muon within 1 % of AdamW): **passes**, 0.1 % behind on 3/3 seeds.
+- 15 (SOAP -0.5..-2 % at equal steps, loses at equal time): equal steps **fails** (0 to -0.13 %); loses at equal time
+  **passes** (+48 % a step). Fine-tuning a pretrained model for 150 steps leaves no room for any of these optimizers.
+
+### Long shared beginnings in real open data (job D, predictions 17-20, [raw](results/prefix-scan.jsonl))
+
+2,000 groups per dataset (491 trajectories for the agent set), GPT-2 tokens; repeated = share of tokens a prefix
+tree would not recompute.
+
+| Dataset | 2k cap | 4k cap | 8k cap | Prediction |
+| --- | --- | --- | --- | --- |
+| OASST1 conversation trees (more than one thread) | 34.8 % | 34.6 % | 34.6 % | 17: 40-60 %, **lower** |
+| UltraFeedback, 4 completions a prompt | 18.7 % | 18.6 % | 18.6 % | 18: 15-30 %, **passes** |
+| SWE-Gym OpenHands trajectories, one sample per call | 94.9 % | 94.6 % | 94.3 % | 19: 80-95 %, **passes** |
+
+In the agent set every call extends the previous one (9,139 of 9,139), so one sequence per trajectory with a loss
+mask removes almost all repeats without a tree (19 passes). nebius/SWE-agent-trajectories gave no groups (format not
+read; not counted). Decision 20: OASST1 trees (35 %, nothing simpler removes it) are worth a GPU comparison of
+`prefix` against separate threads; UltraFeedback (19 %) and linear agent logs are not.
+
+### Update methods on real GPT-2 small (job A, predictions 1-6, [raw](results/t4-update.jsonl))
+
+4 x 1024 tokens, no checkpointing, 14 steps, 3 seeds, lr 5e-5; median step, peak, held-out loss (mean).
+
+| Update | Text step | Text peak | Text loss | Code step | Code loss |
+| --- | --- | --- | --- | --- | --- |
+| `torch` SGD (fused) | 1.33 s | 7.47 GB | 3.2974 | 1.38 s | 1.6130 |
+| `dsc_direct` / `dsc_inbackward` / `direct-stream` | 1.35-1.38 s | 7.47-7.48 GB | 3.2975 | 1.36-1.38 s | 1.6131 |
+| LOMO / Optimi SGD | 1.36-1.38 s | 7.47 GB | 3.2974 | 1.36-1.37 s | 1.6130 |
+| `torch` AdamW (fused) | 1.38 s | 8.49 GB | 3.1456 | 1.38 s | 1.4237 |
+| `dsc_adamw` | 1.40 s | 8.49 GB | 3.1456 | 1.40 s | 1.4237 |
+| `torch` AdamW, fp16 autocast | **0.46 s** | 7.58 GB | 3.1574 | **0.46 s** | 1.4514 |
+| HF Adafactor | 1.42 s | 7.47 GB | 3.1409 | 1.42 s | 1.4650 |
+| **streamed Adafactor** | 1.41 s | 7.48 GB | 3.1409 (same) | 1.40 s | 1.4650 (same) |
+| AdaLomo | 1.45 s | 7.47 GB | 3.2320 | 1.44 s | 1.4991 |
+
+- 1 (`dsc_direct` within 5 % of torch SGD in time): **passes**.
+- 2, 3 (direct higher peak than in-backward; in-backward / LOMO / Optimi one gradient copy below torch SGD): **fail**:
+  without checkpointing the activations and the logits set the peak, and all SGD variants peak within 0.01 GB.
+- 4 (fp16 autocast at least 2x faster): **passes**, 3.0x.
+- 5 (`dsc_adamw` 3-10 % slower than fused AdamW): **better than predicted**, +1.5 %.
+- 6 (all SGD methods equal, worse than AdamW): **passes**.
+- Streamed Adafactor gives HF Adafactor's held-out loss to 4 decimals on both data sets, at the same peak here and 1 %
+  faster.
+
+### Input methods on real GPT-2 small (job B, predictions 7-12, [raw](results/t4-input.jsonl))
+
+8 x 512 tokens, update fused AdamW fp32, 14 steps, 3 seeds; median step and positions encoded a step (of 4,096).
+
+| Data | all rows | row grouping (`torch_unique` / `dsc_grouped`) | `plain_prefix` | `dsc_prefix` |
+| --- | --- | --- | --- | --- |
+| text, no repeats | 1.23 s | 1.24 / 1.26 s (+1-3 %) | 1.30 s (+5 %) | 1.33 s (+8 %) |
+| Flask revisions | 1.34 s | 1.10 / 1.08 s, 3,145 positions (-23 %) | 1.11 s | 1.09 s |
+| 27 % repeated rows | 1.32 s | 1.11 / 1.08 s, 3,072 positions (-25 %) | 1.10 s | 1.08 s |
+| 384 shared + 128 own tokens | 1.32 s | 1.32 s (nothing to group) | **0.47 s**, 1,408 positions, 4.13 GB | 1.32 s (falls back) |
+| 448 shared + 64 own tokens | 1.32 s | 1.32 s | **0.34 s**, 960 positions, 3.39 GB | 0.79 s, 960 positions |
+
+Held-out losses are identical for every method on every data set (12 passes at that level; per-step training losses
+not compared here).
+- 7 (text: no saving, checks cost <= 2 %): **fails**: the prefix checks cost 5-8 %; grouping 1-3 %.
+- 8 (revisions: 25-60 % fewer positions, slightly less time saved): 23 % fewer positions, 19 % less time, **just below**.
+- 9 (dups27: ~25 % fewer positions, ~20 % less time; torch_unique and dsc_grouped within 3 %; dsc_grouped higher peak):
+  first three **pass** (25 %, 18 %, 2.3 %); peak **fails** (equal, 8.39 GB).
+- 10 (prompt384: plain prefix 1,408 positions, >= 45 % less time; dsc_prefix falls back): **passes** (-64 %).
+- 11 (prompt448: dsc_prefix not faster than plain prefix): **passes**, plain prefix is 2.3x faster (flash kernel vs a
+  dense 960 x 960 mask).
+

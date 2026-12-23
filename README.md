@@ -58,8 +58,13 @@ GRPO on real Qwen2.5-0.5B-Instruct, task "What is a * b?" for two-digit numbers,
 | `torch` AdamW (fused) | 38 % | 58 % | 9.42 GB |
 | **streamed Adafactor** | 38 % | **60 %** | **4.56 GB** |
 
-Streamed Adafactor is the recommended update for RL fine-tuning. `direct-stream` SGD is the memory floor: at the
-learning rates tried so far (0.03-0.3) it diverged; smaller ones are being measured.
+Streamed Adafactor is the recommended update for RL fine-tuning. Plain `direct-stream` SGD is not: at lr 1e-4 it
+reached the same 51-52 % but collapsed to 0 % after step 250, and larger rates collapsed at once. It has no guard
+against a large step yet; Adafactor's per-layer update clipping is one, which is why it stays stable.
+
+On a 16 GB Colab T4, full fine-tuning of the real Qwen2.5-3B (4 x 1024 tokens, checkpointing) fits with
+`direct-stream` bf16 (8.17 GB) and streamed Adafactor bf16 (8.80 GB); `transformers` Adafactor, AdamW and Optimi
+run out of memory, LOMO needs 8.86 GB and AdaLomo 10.05 GB ([table](benchmarks/gpu/RESULTS.md)).
 
 ## Install
 
@@ -105,7 +110,8 @@ whose rows repeat or share prefixes (any decoder), and `sgd_step(model, lr, "dir
 ## What is measured
 
 All numbers come from runs in this repository; predictions were written before each run, and misses are kept.
-Memory and time use random weights of the stated shape (they do not depend on the values).
+Memory and time on the laptop use random weights of the stated shape (they do not depend on the values); the
+training curves, the 3B fit and the quality checks use real weights on a Colab T4.
 
 | Claim | Setting | Device |
 | --- | --- | --- |
@@ -115,6 +121,9 @@ Memory and time use random weights of the stated shape (they do not depend on th
 | `direct-stream` and streamed Adafactor equal plain SGD / `transformers` Adafactor | max difference below 1e-11, fp64 | CPU tests |
 | Shared prompt and prefix trees equal separate sequences, log-probs and gradients | fp64, Llama and Qwen2, with checkpointing | CPU tests |
 | At 2 x 1024 tokens `direct-stream` saves no memory over LOMO (activations dominate) | GPT-2 large, checkpointing | RTX 4050 |
+| Streamed Adafactor learns like AdamW: 38 -> 60 % vs 38 -> 58 %, 4.56 vs 9.42 GB | GRPO, real Qwen2.5-0.5B-Instruct, 500 steps | Colab T4 |
+| Qwen2.5-3B full fine-tuning in 8.17 GB (`direct-stream` bf16) / 8.80 GB (streamed Adafactor bf16) | 4 x 1024 tokens, checkpointing | Colab T4, 16 GB |
+| bf16 with stochastic rounding: 0.6-1.1 % higher held-out loss than fp32 SGD (Kahan 0.5-0.8 %, round to nearest 2.4-3.2 %) | real GPT-2 small, 200 steps | Colab T4 |
 | Byte model: rescoring after an edit reused 79.9 % of scores, 1.63 s vs 7.52 s | 16-byte-window model, 45 real edits | CPU |
 
 Full tables, the older GPT-2 CPU and T4 results and every raw run: [benchmarks/gpu/RESULTS.md](benchmarks/gpu/RESULTS.md),
@@ -122,13 +131,15 @@ Full tables, the older GPT-2 CPU and T4 results and every raw run: [benchmarks/g
 
 ## Limits
 
-- Measured on one 6 GB laptop GPU with random weights; training quality of the bfloat16 stochastic-rounding path
-  has only been compared on a small CPU model so far. Runs on a cloud T4 with real Qwen2.5 weights are queued.
+- Training curves: one task, one model size, one seed each (about +-3 points of noise). Plain `direct-stream` SGD
+  collapses in GRPO without a step guard; use streamed Adafactor there.
+- bfloat16 weights with stochastic rounding trade 0.6-1.1 % held-out loss for memory (Kahan summation is 0.1-0.3 %
+  better and needs one more weight-sized bf16 buffer).
 - `direct-stream` streams `nn.Linear`, `nn.Embedding` and GPT-2 `Conv1D` weights; any other parameter is updated
   in the backward pass from its gradient. A weight read outside its module raises an error instead of training
   wrongly. Reentrant checkpointing and autocast are refused (use bfloat16 weights).
 - Streamed Adafactor has no momentum; a tied input/output embedding needs one weight-sized buffer, and one
-  layer gradient of up to 256 MiB exists at a time (`Adafactor(cache_bytes=0)` removes it at a 3x compute cost).
+  layer gradient of up to 320 MiB exists at a time (`Adafactor(cache_bytes=0)` removes it at a 3x compute cost).
 - Shared prompts need right-padded completions (mask padded log-probs in the loss) and no sliding-window layers.
   Prefix trees use a dense node mask and are meant for batches up to a few thousand tokens.
 - Repeated-input methods only help when inputs repeat. On ordinary text they cost a little.
