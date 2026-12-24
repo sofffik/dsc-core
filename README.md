@@ -157,7 +157,8 @@ Full list: [docs/HOW-IT-WORKS.md#limits](docs/HOW-IT-WORKS.md#limits).
 [Key results in full](docs/KEY-RESULTS.md) · [All GPU results](benchmarks/gpu/RESULTS.md) ·
 [Review of claims](docs/REVIEW-2026-12-22.md) · [Training guide](docs/TRAINING.md) ·
 [PyTorch and CUDA](docs/PYTORCH.md) · [GPT-2 notes](docs/GPT2.md) · [Byte-model applications](docs/APPLICATIONS.md) ·
-[VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md)
+[VS Code](examples/vscode/README.md) · [GitHub Actions](examples/GITHUB.md) ·
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Tests: `python -m unittest discover -s tests` (CPU; the CUDA tests run when a GPU is present).
 

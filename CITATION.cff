@@ -5,7 +5,7 @@ title: "DSC Core: full fine-tuning and RL for Hugging Face decoders in little GP
 authors:
   - given-names: Sofia
     family-names: Budman
-version: 0.10.0
+version: 0.11.0
 license: Apache-2.0
 repository-code: "https://github.com/sofffik/dsc-core"
 url: "https://github.com/sofffik/dsc-core"
