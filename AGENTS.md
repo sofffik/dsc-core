@@ -16,7 +16,7 @@ For LoRA or a complete trainer with data loading and rewards, TRL, Unsloth and v
 ## Install
 
 ```sh
-pip install "dsc-core[hf] @ git+https://github.com/sofffik/dsc-core"
+pip install "dsc-core[hf]"
 ```
 
 Python 3.10 or later. Without `[hf]` (PyTorch, transformers) only the small NumPy byte model works.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.1 (2026-12-30)
+
+- Published on PyPI: `pip install dsc-core`.
+- Fixed on Windows: the score cache raised `PermissionError` when another process was writing or reading the same record. Nothing else in the code changed since 0.11.0.
+
 ## 0.11.0 (2026-12-24)
 
 - `batch_logprobs` takes the prompts of a whole step in one pass.

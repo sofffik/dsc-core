@@ -58,7 +58,7 @@ class PredictionCache:
         try:
             with path.open("rb") as stream:
                 record = stream.read(size + 1)
-        except FileNotFoundError:
+        except (FileNotFoundError, PermissionError):  # Windows: the record is being replaced
             return None
         if len(record) != size or record[:32] != sha256(key + record[32:]).digest():
             return None
@@ -68,7 +68,7 @@ class PredictionCache:
             return None
         try:
             os.utime(path, None)
-        except FileNotFoundError:
+        except (FileNotFoundError, PermissionError):
             pass
         return Score(predictions, losses, reused=n, computed=0, strategy="identical")
 
@@ -85,7 +85,10 @@ class PredictionCache:
             with stream:
                 stream.write(sha256(key + payload).digest())
                 stream.write(payload)
-            tmp.replace(self.root / (key.hex() + ".dsc"))
+            try:
+                tmp.replace(self.root / (key.hex() + ".dsc"))
+            except PermissionError:  # Windows: another process holds this record, which has the same content
+                pass
         finally:
             tmp.unlink(missing_ok=True)
         self._trim()
@@ -106,7 +109,10 @@ class PredictionCache:
         if excess <= 0:
             return
         for _, path, size in sorted(records):
-            path.unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except PermissionError:  # Windows: open elsewhere; a later trim removes it
+                continue
             excess -= size
             if excess <= 0:
                 break
