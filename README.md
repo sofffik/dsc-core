@@ -68,7 +68,7 @@ OASST1 conversation trees the prefix tree takes 0.70x the time of thread-by-thre
 Python 3.10 or later:
 
 ```sh
-pip install "dsc-core[hf]"
+pip install "dsc-core[hf] @ git+https://github.com/sofffik/dsc-core"
 ```
 
 The `hf` extra installs PyTorch and `transformers`; without it (NumPy only) only the byte model works.

@@ -13,6 +13,8 @@ def pypi_readme():
         version = re.search(r'^version = [\'"]([^\'"]+)', f.read(), re.M).group(1)
     with open(os.path.join(HERE, 'README.md'), encoding='utf-8') as f:
         text = f.read()
+    text = re.sub(r' @ git\+https://github\.com/sofffik/dsc-core', '', text)     # on PyPI the package is installed by name
+    text = re.sub(r'"?git\+https://github\.com/sofffik/dsc-core"?', 'dsc-core', text)
     page = 'https://github.com/sofffik/dsc-core/blob/v%s/' % version
     raw = 'https://raw.githubusercontent.com/sofffik/dsc-core/v%s/' % version
     text = re.sub(r'(src=|srcset=)"(?!https?:)', lambda m: m.group(1) + '"' + raw, text)
